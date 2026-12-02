@@ -1,0 +1,36 @@
+// Sorumlu: Kenan (ortak dosya — yeni sayfa eklerken gruba haber verin)
+import { Routes, Route, NavLink } from 'react-router-dom';
+import Home from './pages/Home';
+import Login from './pages/auth/Login';
+import Exams from './pages/exams/Exams';
+import Listings from './pages/listings/Listings';
+import StudyPlan from './pages/study-plan/StudyPlan';
+import Chat from './pages/chat/Chat';
+import Admin from './pages/admin/Admin';
+
+const links = [
+  ['/', 'Ana Sayfa'], ['/login', 'Giriş'], ['/exams', 'Denemeler'],
+  ['/listings', 'İlanlar'], ['/plan', 'Çalışma Planı'], ['/chat', 'Sohbet'], ['/admin', 'Yönetici'],
+];
+
+export default function App() {
+  return (
+    <div className="layout">
+      <nav className="nav">
+        <b>🎓 KoçPlatform</b>
+        {links.map(([to, label]) => <NavLink key={to} to={to} end>{label}</NavLink>)}
+      </nav>
+      <main className="content">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/login" element={<Login />} />       {/* Kerem */}
+          <Route path="/exams" element={<Exams />} />       {/* Kerem + Kenan (grafik) */}
+          <Route path="/listings" element={<Listings />} /> {/* Recep */}
+          <Route path="/plan" element={<StudyPlan />} />    {/* Kenan */}
+          <Route path="/chat" element={<Chat />} />         {/* Emir Ali */}
+          <Route path="/admin" element={<Admin />} />       {/* Emir Ali */}
+        </Routes>
+      </main>
+    </div>
+  );
+}

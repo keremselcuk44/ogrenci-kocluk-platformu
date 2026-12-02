@@ -1,0 +1,5 @@
+# Windows/Mac/Linux satır sonu farklarından doğan sahte değişiklikleri önler
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
