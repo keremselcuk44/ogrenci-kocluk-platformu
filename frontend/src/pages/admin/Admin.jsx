@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
 import { getStoredUser } from '../../api/socket';
-import NotificationCenter from '../chat/NotificationCenter';
 import './Admin.css';
 
 const ROLE_LABELS = {
@@ -127,7 +126,6 @@ export default function Admin() {
           <button type="button" className="admin-refresh-btn" onClick={loadAll} disabled={loading}>
             {loading ? 'Yenileniyor...' : '↻ Yenile'}
           </button>
-          <NotificationCenter userId={currentUser?.id} />
         </div>
       </div>
 

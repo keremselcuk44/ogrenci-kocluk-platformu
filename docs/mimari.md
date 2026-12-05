@@ -120,12 +120,6 @@ sequenceDiagram
 
 ---
 
-## 5. Ortak `App.jsx` Menü Entegrasyonu Notu
+## 5. Menü Bildirim Entegrasyonu (`App.jsx`)
 
-Bildirim zili ve anlık Toast bileşeni (`frontend/src/pages/chat/NotificationCenter.jsx`), ortak dosya çakışmasını önlemek amacıyla `Chat.jsx` ve `Admin.jsx` üst çubuklarına doğrudan bağlanmıştır. Kenan ile ortak dosya (`App.jsx`) üzerinde mutabakat sağlandığında tüm sayfalarda görünmesi için yan menüye yalnızca iki satır eklenmesi yeterlidir:
-
-```jsx
-import NotificationCenter from './pages/chat/NotificationCenter';
-// <nav className="nav"> içine:
-<NotificationCenter />
-```
+Bildirim zili ve anlık Toast bileşeni (`frontend/src/pages/chat/NotificationCenter.jsx`), ortak yan menüye (`frontend/src/App.jsx` → `<NotificationCenter placement="sidebar" />`) entegre edilmiştir. Böylece kullanıcı hangi sayfada olursa olsun okunmamış bildirim sayısını (🔔 rozeti) ve anlık Toast bildirimlerini görebilir.

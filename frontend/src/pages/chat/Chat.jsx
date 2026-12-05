@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../api/client';
 import { connectUserSocket, getStoredUser, socket } from '../../api/socket';
-import NotificationCenter from './NotificationCenter';
 import './Chat.css';
 
 // Veritabanı başlangıç (02_seed.sql) kullanıcıları — oturum henüz açılmadıysa iki sekmede test için kullanılır
@@ -293,7 +292,6 @@ export default function Chat() {
           <span className={`chat-status-pill ${connected ? 'online' : 'offline'}`}>
             {connected ? '● Socket.IO Bağlı' : '○ Bağlantı Yok'} ({currentUser.name})
           </span>
-          <NotificationCenter userId={currentUser.id} />
         </div>
       </div>
 

@@ -57,7 +57,7 @@ export function NotificationToast({ toasts, onDismiss }) {
   );
 }
 
-export default function NotificationCenter({ userId: propUserId = null }) {
+export default function NotificationCenter({ userId: propUserId = null, placement = 'header' }) {
   const storedUser = getStoredUser();
   const userId = propUserId ?? storedUser?.id ?? null;
 
@@ -199,7 +199,7 @@ export default function NotificationCenter({ userId: propUserId = null }) {
 
   return (
     <>
-      <div className="notif-wrapper" ref={dropdownRef}>
+      <div className={`notif-wrapper ${placement}`} ref={dropdownRef}>
         <button
           type="button"
           className="notif-bell-btn"
@@ -209,8 +209,10 @@ export default function NotificationCenter({ userId: propUserId = null }) {
           }}
           aria-label="Bildirimleri aç"
         >
-          <span>🔔</span>
-          <span>Bildirimler</span>
+          <span className="notif-bell-label">
+            <span>🔔</span>
+            <span>Bildirimler</span>
+          </span>
           {unreadCount > 0 && <span className="notif-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
         </button>
 

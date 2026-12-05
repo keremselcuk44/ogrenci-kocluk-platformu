@@ -40,6 +40,45 @@
   font-weight: 700;
 }
 
+.notif-wrapper.sidebar {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.notif-wrapper.sidebar .notif-bell-btn {
+  width: 100%;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 9px 11px;
+}
+
+.notif-wrapper.sidebar .notif-bell-btn:hover {
+  background: #4a90d9;
+  border-color: #4a90d9;
+}
+
+.notif-wrapper.sidebar .notif-dropdown {
+  left: calc(100% + 12px);
+  right: auto;
+  top: 0;
+  color: #222;
+}
+
+@media (max-width: 780px) {
+  .notif-wrapper.sidebar .notif-dropdown {
+    left: 0;
+    top: calc(100% + 8px);
+  }
+}
+
+.notif-bell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .notif-dropdown {
   position: absolute;
   top: calc(100% + 8px);
