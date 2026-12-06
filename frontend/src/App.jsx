@@ -2,6 +2,7 @@
 import { Routes, Route, NavLink } from 'react-router-dom';
 import Home from './pages/Home';
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
 import Exams from './pages/exams/Exams';
 import Listings from './pages/listings/Listings';
 import StudyPlan from './pages/study-plan/StudyPlan';
@@ -24,6 +25,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />       {/* Kerem */}
+          <Route path="/register" element={<Register />} /> {/* Kerem */}
           <Route path="/exams" element={<Exams />} />       {/* Kerem + Kenan (grafik) */}
           <Route path="/listings" element={<Listings />} /> {/* Recep */}
           <Route path="/plan" element={<StudyPlan />} />    {/* Kenan */}
