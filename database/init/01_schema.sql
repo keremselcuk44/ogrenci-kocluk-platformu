@@ -35,18 +35,20 @@ CREATE TABLE exam_results (
 -- Recep: ilanlar, talepler, ödemeler
 CREATE TABLE listings (
   id          SERIAL PRIMARY KEY,
-  coach_id    INT REFERENCES users(id) ON DELETE CASCADE,
+  coach_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title       VARCHAR(150) NOT NULL,
   description TEXT,
-  price       NUMERIC(10,2) DEFAULT 0,
+  subject     VARCHAR(50),
+  price       NUMERIC(10,2) DEFAULT 0 CHECK (price >= 0),
   is_active   BOOLEAN DEFAULT TRUE,
-  created_at  TIMESTAMP DEFAULT NOW()
+  created_at  TIMESTAMP DEFAULT NOW(),
+  updated_at  TIMESTAMP DEFAULT NOW()
 );
 
 CREATE TABLE requests (
   id          SERIAL PRIMARY KEY,
-  listing_id  INT REFERENCES listings(id) ON DELETE CASCADE,
-  student_id  INT REFERENCES users(id) ON DELETE CASCADE,
+  listing_id  INT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  student_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status      VARCHAR(20) DEFAULT 'PENDING'
               CHECK (status IN ('PENDING','APPROVED','PAID','COMPLETED','CANCELLED')),
   note        TEXT,
@@ -54,10 +56,14 @@ CREATE TABLE requests (
   updated_at  TIMESTAMP DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX one_active_request
+  ON requests (listing_id, student_id)
+  WHERE status IN ('PENDING','APPROVED','PAID');
+
 CREATE TABLE payments (
   id          SERIAL PRIMARY KEY,
-  request_id  INT REFERENCES requests(id) ON DELETE CASCADE,
-  amount      NUMERIC(10,2) NOT NULL,
+  request_id  INT NOT NULL UNIQUE REFERENCES requests(id) ON DELETE CASCADE,
+  amount      NUMERIC(10,2) NOT NULL CHECK (amount >= 0),
   status      VARCHAR(20) DEFAULT 'SUCCESS',
   created_at  TIMESTAMP DEFAULT NOW()
 );
