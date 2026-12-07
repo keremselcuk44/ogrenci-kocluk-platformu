@@ -7,6 +7,7 @@ import Listings from './pages/listings/Listings';
 import StudyPlan from './pages/study-plan/StudyPlan';
 import Chat from './pages/chat/Chat';
 import Admin from './pages/admin/Admin';
+import NotificationCenter from './pages/chat/NotificationCenter';
 
 const links = [
   ['/', 'Ana Sayfa'], ['/login', 'Giriş'], ['/exams', 'Denemeler'],
@@ -19,6 +20,7 @@ export default function App() {
       <nav className="nav">
         <b>🎓 KoçPlatform</b>
         {links.map(([to, label]) => <NavLink key={to} to={to} end>{label}</NavLink>)}
+        <NotificationCenter placement="sidebar" />
       </nav>
       <main className="content">
         <Routes>
