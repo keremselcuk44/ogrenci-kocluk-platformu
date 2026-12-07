@@ -55,9 +55,11 @@ erDiagram
         int coach_id FK
         varchar title
         text description
+        varchar subject
         numeric price
         boolean is_active
         timestamp created_at
+        timestamp updated_at
     }
 
     REQUESTS {
@@ -72,7 +74,7 @@ erDiagram
 
     PAYMENTS {
         int id PK
-        int request_id FK
+        int request_id FK, UK
         numeric amount
         varchar status
         timestamp created_at
