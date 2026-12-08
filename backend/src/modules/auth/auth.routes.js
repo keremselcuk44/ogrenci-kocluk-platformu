@@ -1,17 +1,43 @@
 // Sorumlu: Kerem — /api/auth
-// Yapılacak: register, login (bcrypt + JWT), me
+// İş mantığı auth.service.js içinde; burada yalnızca istek → servis → yanıt akışı var.
+//
+// ┌─────────────────────────────────────────────────────────────────────┐
+// │ VARSAYILAN TEST HESAPLARI (database/init/02_seed.sql)                │
+// │ Hepsinin şifresi: 123456                                             │
+// │                                                                      │
+// │   admin@koc.com   → admin   (Yönetici)                               │
+// │   ayse@koc.com    → coach   (Ayşe Koç)                               │
+// │   mehmet@koc.com  → student (Mehmet Öğrenci)                         │
+// │                                                                      │
+// │ Not: admin hesabı kayıt ekranından AÇILAMAZ; yalnızca seed ile gelir.│
+// │ Hesaplar görünmüyorsa: docker compose down -v && docker compose up   │
+// └─────────────────────────────────────────────────────────────────────┘
+//
+// Kullanım örnekleri:
+//   POST /api/auth/register  { "name", "email", "password", "role": "student" | "coach" }
+//   POST /api/auth/login     { "email": "ayse@koc.com", "password": "123456" }
+//        → { token, kullanici }
+//   GET  /api/auth/me        Header → Authorization: Bearer <token>
+//
+// Diğer modüllerde korumalı route yazmak için:
+//   const { requireAuth, requireRole } = require('../../shared/middleware/authMiddleware');
+//   router.post('/', requireAuth, requireRole('coach'), handler);   // req.user = { id, role }
 const router = require('express').Router();
-const UserFactory = require('./UserFactory');
+const { requireAuth } = require('../../shared/middleware/authMiddleware');
+const authService = require('./auth.service');
 
-router.get('/', (req, res) => res.json({ modul: 'auth', durum: 'iskelet hazır' }));
+router.get('/', (req, res) => res.json({ modul: 'auth', durum: 'çalışıyor' }));
 
-// Örnek: Factory ile rol nesnesi oluşturma (gerçek kayıt işlemini auth.service.js'e taşıyın)
-router.post('/register', (req, res) => {
-  const { name, email, role } = req.body;
-  const user = UserFactory.create(role, { name, email });
-  res.status(201).json({ mesaj: 'TODO: veritabanına kaydet', kullanici: user.toJSON() });
+router.post('/register', async (req, res, next) => {
+  try { res.status(201).json(await authService.register(req.body)); } catch (err) { next(err); }
 });
 
-router.post('/login', (req, res) => res.status(501).json({ mesaj: 'TODO: Kerem' }));
+router.post('/login', async (req, res, next) => {
+  try { res.json(await authService.login(req.body)); } catch (err) { next(err); }
+});
+
+router.get('/me', requireAuth, async (req, res, next) => {
+  try { res.json(await authService.getCurrentUser(req.user.id)); } catch (err) { next(err); }
+});
 
 module.exports = router;

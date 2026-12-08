@@ -2,11 +2,13 @@
 import { Routes, Route, NavLink } from 'react-router-dom';
 import Home from './pages/Home';
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
 import Exams from './pages/exams/Exams';
 import Listings from './pages/listings/Listings';
 import StudyPlan from './pages/study-plan/StudyPlan';
 import Chat from './pages/chat/Chat';
 import Admin from './pages/admin/Admin';
+import NotificationCenter from './pages/chat/NotificationCenter';
 
 const links = [
   ['/', 'Ana Sayfa'], ['/login', 'Giriş'], ['/exams', 'Denemeler'],
@@ -19,11 +21,13 @@ export default function App() {
       <nav className="nav">
         <b>🎓 KoçPlatform</b>
         {links.map(([to, label]) => <NavLink key={to} to={to} end>{label}</NavLink>)}
+        <NotificationCenter placement="sidebar" />
       </nav>
       <main className="content">
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />       {/* Kerem */}
+          <Route path="/register" element={<Register />} /> {/* Kerem */}
           <Route path="/exams" element={<Exams />} />       {/* Kerem + Kenan (grafik) */}
           <Route path="/listings" element={<Listings />} /> {/* Recep */}
           <Route path="/plan" element={<StudyPlan />} />    {/* Kenan */}
