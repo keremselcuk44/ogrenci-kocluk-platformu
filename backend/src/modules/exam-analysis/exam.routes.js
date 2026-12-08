@@ -21,11 +21,23 @@
 //   Öğrenci: kendi denemeleri · Koç/Admin: ?studentId=3 zorunlu (koç yalnızca aktif öğrencisini görür)
 //   İsteğe bağlı süzme: ?type=TYT
 //
+// GET /api/exams/stats              → seçilen türde analiz (yetki ve ?studentId kuralı listeyle aynı)
+//   ?type=TYT isteğe bağlı; verilmezse en son girilen denemenin türü kullanılır.
+//   {
+//     istatistik: {
+//       exam_type, exam_count, average_net,                      // ortalama toplam net
+//       subjects: [{ subject, exam_count, average_net, question_count, success_rate }],  // ders ortalamaları
+//       best_subject / worst_subject: { subject, average_net, success_rate },          // başarı yüzdesine göre
+//       improvement: { first_net, last_net, difference, percent } | null,              // ilk → son deneme
+//       grafik: [{ ad, net, tarih }]                                                   // Kenan'ın grafiği için
+//     }
+//   }
+//
 // GET /api/exams/:id                → { deneme: { ..., total_net, results: [...] } }  (ders bazında detay)
 //
 // POST /api/exams/calculate  { "type": "TYT", "correct": 80, "wrong": 20 }  → kayıt yapmadan net hesaplar
 //
-// NOT: /stats gibi yeni GET uçları /:id'den ÖNCE tanımlanmalı, yoksa "stats" bir id sanılır.
+// NOT: Yeni GET uçları /:id'den ÖNCE tanımlanmalı, yoksa "stats" gibi yollar bir id sanılır.
 const router = require('express').Router();
 const { requireAuth, requireRole } = require('../../shared/middleware/authMiddleware');
 const NetCalculator = require('./NetCalculator');
@@ -33,6 +45,10 @@ const examService = require('./exam.service');
 
 router.get('/', requireAuth, async (req, res, next) => {
   try { res.json(await examService.listExams(req.user, req.query)); } catch (err) { next(err); }
+});
+
+router.get('/stats', requireAuth, async (req, res, next) => {
+  try { res.json(await examService.getStats(req.user, req.query)); } catch (err) { next(err); }
 });
 
 router.post('/', requireAuth, requireRole('student'), async (req, res, next) => {

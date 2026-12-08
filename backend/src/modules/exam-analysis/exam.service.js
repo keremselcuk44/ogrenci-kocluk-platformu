@@ -153,16 +153,22 @@ async function createExam(studentId, body) {
   return { deneme: { ...exam, total_net: totalOf(results), results } };
 }
 
-// GET /api/exams → öğrencinin denemeleri (yeniden eskiye) ve toplam netleri
-// Öğrenci kendi denemelerini görür; koç/admin ?studentId= ile bir öğrencinin denemelerini görür.
-// ?type=TYT gibi sınav türüne göre süzülebilir.
-async function listExams(user, query = {}) {
+// Öğrenci kendisine bakar; koç/admin ?studentId= ile bir öğrenciye bakar (yetkisi varsa)
+async function resolveStudentId(user, query) {
   let studentId = user.id;
   if (user.role !== 'student') {
     if (query.studentId === undefined) throw httpError(400, 'studentId parametresi gereklidir');
     studentId = parseId(query.studentId, 'öğrenci numarası');
   }
   if (!(await canView(user, studentId))) throw httpError(403, 'Bu öğrencinin denemelerini görme yetkiniz yok');
+  return studentId;
+}
+
+// GET /api/exams → öğrencinin denemeleri (yeniden eskiye) ve toplam netleri
+// Öğrenci kendi denemelerini görür; koç/admin ?studentId= ile bir öğrencinin denemelerini görür.
+// ?type=TYT gibi sınav türüne göre süzülebilir.
+async function listExams(user, query = {}) {
+  const studentId = await resolveStudentId(user, query);
 
   const params = [studentId];
   let typeFilter = '';
@@ -206,4 +212,93 @@ async function getExam(user, id) {
   return { deneme: { ...exam, total_net: totalOf(results), results } };
 }
 
-module.exports = { createExam, listExams, getExam };
+const round2 = (n) => Number(n.toFixed(2));
+const average = (nums) => round2(nums.reduce((a, b) => a + b, 0) / nums.length);
+
+// GET /api/exams/stats → seçilen sınav türünde ders ortalamaları, en iyi/kötü ders, gelişim yüzdesi
+// Farklı türlerin netleri karşılaştırılamaz; ?type verilmezse en son girilen denemenin türü kullanılır.
+async function getStats(user, query = {}) {
+  const studentId = await resolveStudentId(user, query);
+
+  let examType = query.type ? parseType(query.type) : null;
+  if (!examType) {
+    const { rows } = await db.query(
+      'SELECT exam_type FROM exams WHERE student_id = $1 ORDER BY exam_date DESC, id DESC LIMIT 1',
+      [studentId]
+    );
+    examType = rows[0]?.exam_type;
+  }
+  const empty = { exam_type: examType || null, exam_count: 0, average_net: null, subjects: [], best_subject: null, worst_subject: null, improvement: null, grafik: [] };
+  if (!examType) return { istatistik: empty };
+
+  // Denemeler eskiden yeniye (gelişim ve grafik için) ve ders satırları
+  const { rows: exams } = await db.query(
+    `SELECT e.id, e.exam_name, to_char(e.exam_date, 'YYYY-MM-DD') AS exam_date,
+            COALESCE(ROUND(SUM(r.net), 2), 0)::float AS total_net
+       FROM exams e
+       LEFT JOIN exam_results r ON r.exam_id = e.id
+      WHERE e.student_id = $1 AND e.exam_type = $2
+      GROUP BY e.id
+      ORDER BY e.exam_date ASC, e.id ASC`,
+    [studentId, examType]
+  );
+  if (exams.length === 0) return { istatistik: empty };
+
+  const { rows: results } = await db.query(
+    `SELECT r.subject, r.net::float AS net
+       FROM exam_results r
+       JOIN exams e ON e.id = r.exam_id
+      WHERE e.student_id = $1 AND e.exam_type = $2`,
+    [studentId, examType]
+  );
+
+  // Ders ortalamaları. Soru sayıları farklı olduğu için (ör. Türkçe 40, Fen 20) dersler
+  // ham nete göre değil başarı yüzdesine (ortalama net / soru sayısı) göre karşılaştırılır.
+  const calculator = new NetCalculator(examType);
+  const bySubject = {};
+  for (const r of results) (bySubject[r.subject] ||= []).push(r.net);
+
+  const subjects = Object.entries(bySubject).map(([subject, nets]) => {
+    const questions = calculator.findSubject(subject)?.questions ?? null;
+    const average_net = average(nets);
+    return {
+      subject,
+      exam_count: nets.length,
+      average_net,
+      question_count: questions,
+      success_rate: questions ? round2((average_net / questions) * 100) : null,
+    };
+  }).sort((a, b) => (b.success_rate ?? -Infinity) - (a.success_rate ?? -Infinity));
+
+  const ranked = subjects.filter((s) => s.success_rate !== null);
+  const pick = (s) => (s ? { subject: s.subject, average_net: s.average_net, success_rate: s.success_rate } : null);
+
+  // Gelişim yüzdesi: ilk denemeden son denemeye toplam netteki değişim
+  let improvement = null;
+  if (exams.length >= 2) {
+    const first = exams[0].total_net;
+    const last = exams[exams.length - 1].total_net;
+    improvement = {
+      first_net: first,
+      last_net: last,
+      difference: round2(last - first),
+      percent: first > 0 ? round2(((last - first) / first) * 100) : null, // ilk net 0 veya negatifse yüzde anlamsız
+    };
+  }
+
+  return {
+    istatistik: {
+      exam_type: examType,
+      exam_count: exams.length,
+      average_net: average(exams.map((e) => e.total_net)),
+      subjects,
+      best_subject: pick(ranked[0]),
+      worst_subject: ranked.length > 1 ? pick(ranked[ranked.length - 1]) : null,
+      improvement,
+      // Kenan'ın grafiği için: [{ ad, net, tarih }] eskiden yeniye
+      grafik: exams.map((e) => ({ ad: e.exam_name || `${examType} denemesi`, net: e.total_net, tarih: e.exam_date })),
+    },
+  };
+}
+
+module.exports = { createExam, listExams, getExam, getStats };
