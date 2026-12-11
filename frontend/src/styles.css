@@ -279,6 +279,24 @@ small, .text-muted {
 }
 
 /* Mobil Uyum */
+/* Tablo ve Modal Taşma Koruması */
+.content {
+  min-width: 0;
+}
+
+.modal-box {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.card table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mobil Uyum */
 @media (max-width: 768px) {
   .layout { flex-direction: column; }
   .nav {
@@ -286,9 +304,15 @@ small, .text-muted {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
-    padding: 12px;
+    padding: 10px 12px;
+    gap: 4px;
   }
-  .nav b { margin: 0 12px 0 0; }
-  .content { padding: 18px 16px; }
+  .nav b { margin: 0 10px 0 0; font-size: 1rem; }
+  .nav a { padding: 7px 10px; font-size: 0.85rem; }
+  .content { padding: 16px 12px; }
+  .card { padding: 16px; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .flex-between { flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; }
+  h2 { font-size: 1.18rem; }
 }
