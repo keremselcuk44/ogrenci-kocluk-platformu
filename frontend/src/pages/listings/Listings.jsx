@@ -34,6 +34,12 @@ export default function Listings() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Talep gönderme penceresi
+  const [reqListing, setReqListing] = useState(null);
+  const [reqNote, setReqNote] = useState('');
+  const [reqError, setReqError] = useState('');
+  const [reqSending, setReqSending] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const params = {};
@@ -111,6 +117,26 @@ export default function Listings() {
     }
   };
 
+  const openRequest = (l) => {
+    setReqListing(l);
+    setReqNote('');
+    setReqError('');
+  };
+
+  const sendRequest = async () => {
+    setReqSending(true);
+    setReqError('');
+    try {
+      await api.post('/requests', { listingId: reqListing.id, note: reqNote.trim() });
+      setReqListing(null);
+      setMessage('Talebin koça gönderildi. "Talepler" sayfasından takip edebilirsin.');
+    } catch (err) {
+      setReqError(err.response?.data?.hata || 'Talep gönderilemedi');
+    } finally {
+      setReqSending(false);
+    }
+  };
+
   return (
     <div>
       <div className="flex-between" style={{ marginBottom: 12 }}>
@@ -165,11 +191,7 @@ export default function Listings() {
                       </>
                     )}
                     {isStudent && (
-                      <Button
-                        variant="primary"
-                        disabled
-                        title="Talep sistemi Hafta 5'te bağlanacak"
-                      >
+                      <Button variant="primary" onClick={() => openRequest(l)}>
                         Talep gönder
                       </Button>
                     )}
@@ -197,6 +219,36 @@ export default function Listings() {
         <Input label="Açıklama" as="textarea" name="description" value={form.description} onChange={change} />
         <Input label="Fiyat (₺)" name="price" type="number" min="0" value={form.price} onChange={change} />
         {formError && <span className="form-error">{formError}</span>}
+      </Modal>
+
+      <Modal
+        open={Boolean(reqListing)}
+        onClose={() => setReqListing(null)}
+        title="Koçluk talebi gönder"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReqListing(null)}>Vazgeç</Button>
+            <Button variant="accent" loading={reqSending} onClick={sendRequest} style={{ marginLeft: 8 }}>
+              Talebi gönder
+            </Button>
+          </>
+        }
+      >
+        {reqListing && (
+          <>
+            <p>
+              <b>{reqListing.title}</b> · {Number(reqListing.price).toLocaleString('tr-TR')} ₺
+            </p>
+            <Input
+              label="Koça notun (isteğe bağlı)"
+              as="textarea"
+              placeholder="Hedefin, sınavın, eksik olduğun konular..."
+              value={reqNote}
+              onChange={(e) => setReqNote(e.target.value)}
+            />
+            {reqError && <span className="form-error">{reqError}</span>}
+          </>
+        )}
       </Modal>
     </div>
   );
