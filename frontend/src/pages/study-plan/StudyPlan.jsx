@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import { Button, Card, Input, Loading, Modal } from '../../components';
+import { TaskPieChart } from '../../charts';
 
 const DAY_NAMES = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const SUBJECTS = [
@@ -427,6 +428,11 @@ export default function StudyPlan() {
         </Card>
       )}
 
+
+      {/* Görev Tamamlama Pasta Grafiği */}
+   <Card title="🥧 Görev Tamamlama Durumu" subtitle={`Toplam ${tasks.length} görev`}>
+     <TaskPieChart tasks={tasks} />
+   </Card>
       {/* Yeni Görev Ekleme Modalı */}
       <Modal
         open={modalOpen}
