@@ -3,7 +3,7 @@ import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recha
 
 const COLORS = ['#16a34a', '#f59e0b'];
 
-export default function TaskPieChart({ tasks = [], done, remaining, height = 260 }) {
+export default function TaskPieChart({ tasks = [], done, remaining, height = 300 }) {
   const doneCount = typeof done === 'number' ? done : tasks.filter((t) => t.is_done).length;
   const remainingCount =
     typeof remaining === 'number' ? remaining : tasks.length - doneCount;
@@ -27,8 +27,8 @@ export default function TaskPieChart({ tasks = [], done, remaining, height = 260
           nameKey="name"
           cx="50%"
           cy="50%"
-          innerRadius={55}
-          outerRadius={90}
+          innerRadius={45}
+          outerRadius={72}
           paddingAngle={3}
           label={({ name, percent }) => `${name}: %${Math.round(percent * 100)}`}
         >
