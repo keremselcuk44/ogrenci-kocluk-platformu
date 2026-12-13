@@ -18,6 +18,8 @@
 //   POST /api/auth/login     { "email": "ayse@koc.com", "password": "123456" }
 //        → { token, kullanici }
 //   GET  /api/auth/me        Header → Authorization: Bearer <token>
+//   PATCH /api/auth/me       { "name" }                          → { kullanici }
+//   PATCH /api/auth/password { "currentPassword", "newPassword" } → { mesaj }
 //
 // Diğer modüllerde korumalı route yazmak için:
 //   const { requireAuth, requireRole } = require('../../shared/middleware/authMiddleware');
@@ -38,6 +40,14 @@ router.post('/login', async (req, res, next) => {
 
 router.get('/me', requireAuth, async (req, res, next) => {
   try { res.json(await authService.getCurrentUser(req.user.id)); } catch (err) { next(err); }
+});
+
+router.patch('/me', requireAuth, async (req, res, next) => {
+  try { res.json(await authService.updateProfile(req.user.id, req.body)); } catch (err) { next(err); }
+});
+
+router.patch('/password', requireAuth, async (req, res, next) => {
+  try { res.json(await authService.changePassword(req.user.id, req.body)); } catch (err) { next(err); }
 });
 
 module.exports = router;
