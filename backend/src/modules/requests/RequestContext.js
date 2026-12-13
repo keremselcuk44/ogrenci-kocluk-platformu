@@ -32,10 +32,14 @@ const STATES = {
 };
 
 class RequestContext {
-  constructor(status = 'PENDING') { this.setState(status); }
+  // onChange(yeniDurum): durum her değiştiğinde çağrılır (ilk kurulumda çağrılmaz)
+  constructor(status = 'PENDING', onChange = null) {
+    this.setState(status);
+    this.onChange = onChange;
+  }
   setState(status) {
     this.state = new STATES[status](this);
-    // TODO (Recep + Emir Ali): EventBus.publish('REQUEST_STATUS_CHANGED', ...)
+    if (this.onChange) this.onChange(status);
   }
   get status() { return this.state.name; }
   approve()  { this.state.approve(); }
