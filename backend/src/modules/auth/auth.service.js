@@ -81,4 +81,30 @@ async function getCurrentUser(id) {
   return { kullanici: toUser(row).toJSON() };
 }
 
-module.exports = { register, login, getCurrentUser };
+// Profil güncelleme: şimdilik yalnızca ad değiştirilebilir (e-posta benzersiz kimliktir)
+async function updateProfile(id, { name }) {
+  name = String(name || '').trim();
+  if (!name) throw httpError(400, 'Ad boş olamaz');
+  if (name.length > 100) throw httpError(400, 'Ad en fazla 100 karakter olabilir');
+  const row = await users.update(id, { name });
+  if (!row || !row.is_active) throw httpError(401, 'Geçersiz oturum');
+  return { kullanici: toUser(row).toJSON() };
+}
+
+async function changePassword(id, { currentPassword, newPassword }) {
+  currentPassword = String(currentPassword || '');
+  newPassword = String(newPassword || '');
+  if (!currentPassword || !newPassword) throw httpError(400, 'Mevcut ve yeni şifre zorunludur');
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw httpError(400, `Yeni şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır`);
+  }
+  const row = await users.findById(id);
+  if (!row || !row.is_active) throw httpError(401, 'Geçersiz oturum');
+  if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
+    throw httpError(400, 'Mevcut şifre hatalı');
+  }
+  await users.update(id, { password_hash: await bcrypt.hash(newPassword, 10) });
+  return { mesaj: 'Şifreniz güncellendi' };
+}
+
+module.exports = { register, login, getCurrentUser, updateProfile, changePassword };
