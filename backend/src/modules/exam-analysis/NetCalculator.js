@@ -69,6 +69,14 @@ class NetCalculator {
 
   get subjects() { return this.strategy.subjects; }
 
+  // Kaç yanlışın 1 doğruyu götürdüğü (TYT/AYT: 4, LGS: 3) → istemci canlı net önizlemesi için
+  get wrongPerCorrect() { return this.strategy.wrongPerCorrect; }
+
+  // Formda gösterilecek ders listesi: [{ subject: 'Türkçe', questions: 40 }, ...]
+  get subjectList() {
+    return Object.entries(this.subjects).map(([subject, questions]) => ({ subject, questions }));
+  }
+
   // Ders adını büyük/küçük harf duyarsız bulur → { name: 'Türkçe', questions: 40 } veya null
   findSubject(name) {
     const key = normalize(name);

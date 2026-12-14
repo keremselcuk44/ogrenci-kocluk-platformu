@@ -1,0 +1,53 @@
+/* Sorumlu: Kerem — Deneme ekleme formu stilleri */
+
+/* Ortak modal 480px; ders tablosu için bu formda genişletilir */
+.modal-box:has(.exam-form) { max-width: 720px; }
+
+.exam-form-head {
+  display: grid;
+  grid-template-columns: 110px 1fr 160px;
+  gap: 12px;
+}
+
+.exam-form-hint { font-size: 0.85rem; margin: 4px 0 10px; }
+
+.exam-form-table { width: 100%; border-collapse: collapse; }
+.exam-form-table th,
+.exam-form-table td {
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+.exam-form-table th { font-size: 0.82rem; color: var(--color-text-muted); font-weight: 600; }
+.exam-form-table .form-input { padding: 7px 8px; min-width: 56px; }
+.exam-form-table tfoot td { font-weight: 700; border-bottom: none; }
+
+.exam-form-subject { font-weight: 600; font-size: 0.9rem; }
+.exam-form-net { font-weight: 700; text-align: right; white-space: nowrap; min-width: 52px; }
+
+/* Doğru + yanlış (+ boş) soru sayısını aşınca satır kırmızı */
+.exam-form-table tr.has-error .form-input {
+  border-color: var(--color-danger);
+  background: var(--color-danger-bg);
+}
+
+@media (max-width: 600px) {
+  .exam-form-head { grid-template-columns: 1fr; gap: 0; }
+  .exam-form-table th, .exam-form-table td { padding: 5px 3px; }
+  .exam-form-table .form-input { min-width: 44px; padding: 6px 4px; }
+}
+
+/* Deneme listesi: satıra tıklayınca detay açılır */
+.exam-row { cursor: pointer; transition: background var(--transition); }
+.exam-row:hover, .exam-row:focus-visible { background: var(--color-accent-soft); outline: none; }
+
+/* Boş durum */
+.exam-empty { text-align: center; padding: 28px 12px; }
+.exam-empty-icon { font-size: 2.4rem; }
+.exam-empty h3 { margin: 8px 0 4px; }
+.exam-empty p { margin: 0 0 16px; }
+
+/* Koç: öğrenci seçici */
+.exam-student-picker { min-width: 220px; }
+.exam-student-picker .form-group { margin-bottom: 0; }
