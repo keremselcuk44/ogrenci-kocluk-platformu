@@ -2,6 +2,9 @@
 const BaseRepository = require('../../shared/BaseRepository');
 const db = require('../../config/db');
 
+// Aktif koç-öğrenci eşleşmesi kabul edilen talep durumları (exam.service.js ile uyumlu)
+const ACTIVE_PAIR_STATUSES = ['APPROVED', 'PAID'];
+
 class ChatRepository extends BaseRepository {
   constructor() {
     super('messages');
@@ -67,8 +70,92 @@ class ChatRepository extends BaseRepository {
     return rows[0] || null;
   }
 
-  async getContactsForUser(userId) {
-    const uid = Number(userId);
+  /**
+   * İki kullanıcının birbiriyle mesajlaşma yetkisi var mı?
+   * - admin: aktif her kullanıcıyla mesajlaşabilir
+   * - student: yalnızca aktif koçlarıyla (APPROVED/PAID talebi olan)
+   * - coach: yalnızca aktif öğrencileriyle (APPROVED/PAID talebi olan)
+   */
+  async canChatWith(user, otherUserId) {
+    const uid = Number(user?.id);
+    const otherId = Number(otherUserId);
+    if (!Number.isInteger(uid) || !Number.isInteger(otherId) || uid <= 0 || otherId <= 0 || uid === otherId) {
+      return false;
+    }
+
+    const other = await this.getUserSummary(otherId);
+    if (!other || !other.is_active) return false;
+
+    if (user.role === 'admin') return true;
+
+    if (user.role === 'student') {
+      const { rows } = await db.query(
+        `SELECT 1
+         FROM requests r
+         JOIN listings l ON l.id = r.listing_id
+         WHERE r.student_id = $1
+           AND l.coach_id = $2
+           AND r.status = ANY($3)
+         LIMIT 1`,
+        [uid, otherId, ACTIVE_PAIR_STATUSES]
+      );
+      return rows.length > 0;
+    }
+
+    if (user.role === 'coach') {
+      const { rows } = await db.query(
+        `SELECT 1
+         FROM requests r
+         JOIN listings l ON l.id = r.listing_id
+         WHERE l.coach_id = $1
+           AND r.student_id = $2
+           AND r.status = ANY($3)
+         LIMIT 1`,
+        [uid, otherId, ACTIVE_PAIR_STATUSES]
+      );
+      return rows.length > 0;
+    }
+
+    return false;
+  }
+
+  /**
+   * Rol bazlı kişi listesi:
+   * - student: yalnızca aktif koçları
+   * - coach: yalnızca aktif öğrencileri
+   * - admin: tüm aktif kullanıcılar
+   */
+  async getContactsForUser(user) {
+    const uid = Number(typeof user === 'object' ? user.id : user);
+    const role = typeof user === 'object' ? user.role : 'admin';
+
+    let filterClause = 'WHERE u.id <> $1 AND u.is_active = TRUE';
+    const params = [uid];
+
+    if (role === 'student') {
+      params.push(ACTIVE_PAIR_STATUSES);
+      filterClause = `
+        WHERE u.id <> $1
+          AND u.is_active = TRUE
+          AND u.id IN (
+            SELECT DISTINCT l.coach_id
+            FROM requests r
+            JOIN listings l ON l.id = r.listing_id
+            WHERE r.student_id = $1 AND r.status = ANY($2)
+          )`;
+    } else if (role === 'coach') {
+      params.push(ACTIVE_PAIR_STATUSES);
+      filterClause = `
+        WHERE u.id <> $1
+          AND u.is_active = TRUE
+          AND u.id IN (
+            SELECT DISTINCT r.student_id
+            FROM requests r
+            JOIN listings l ON l.id = r.listing_id
+            WHERE l.coach_id = $1 AND r.status = ANY($2)
+          )`;
+    }
+
     const { rows } = await db.query(
       `SELECT
          u.id,
@@ -93,12 +180,13 @@ class ChatRepository extends BaseRepository {
          WHERE receiver_id = $1 AND is_read = FALSE
          GROUP BY sender_id
        ) unread ON unread.sender_id = u.id
-       WHERE u.id <> $1 AND u.is_active = TRUE
+       ${filterClause}
        ORDER BY lm.created_at DESC NULLS LAST, u.name ASC`,
-      [uid]
+      params
     );
     return rows;
   }
 }
 
 module.exports = ChatRepository;
+module.exports.ACTIVE_PAIR_STATUSES = ACTIVE_PAIR_STATUSES;
