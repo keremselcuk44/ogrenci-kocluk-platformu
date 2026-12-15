@@ -1,14 +1,11 @@
 // Sorumlu: Emir Ali — Yönetici Paneli (İstatistikler, Kullanıcı Yönetimi, İlan Denetimi)
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import api from '../../api/client';
-import { getStoredUser } from '../../api/socket';
+import { useCallback, useEffect, useState } from 'react';
+import api, { errorMessage } from '../../api/client';
+import { Button, Input, Modal } from '../../components';
+import { ROLE_LABELS, useAuth } from '../../context/AuthContext';
 import './Admin.css';
 
-const ROLE_LABELS = {
-  student: 'Öğrenci',
-  coach: 'Koç',
-  admin: 'Yönetici',
-};
+const PAGE_SIZE = 10;
 
 function formatDate(iso) {
   if (!iso) return '-';
@@ -23,19 +20,59 @@ function formatDate(iso) {
   }
 }
 
+function formatMoney(value) {
+  const num = Number(value || 0);
+  return `${num.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₺`;
+}
+
 export default function Admin() {
-  const currentUser = useMemo(() => getStoredUser(), []);
+  const { user: currentUser } = useAuth(); // ProtectedRoute roles=['admin'] sayesinde her zaman dolu
 
   const [tab, setTab] = useState('users');
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+
   const [listings, setListings] = useState([]);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
+
+  // Onay modalı (window.confirm yerine ortak Modal + Button)
+  const [confirmState, setConfirmState] = useState(null);
+
+  // Yeni koç hesabı oluşturma modalı
+  const [coachModalOpen, setCoachModalOpen] = useState(false);
+  const [coachForm, setCoachForm] = useState({ name: '', email: '', password: '' });
+  const [creatingCoach, setCreatingCoach] = useState(false);
+
+  const buildUserParams = useCallback(
+    (targetPage) => ({
+      page: targetPage,
+      limit: PAGE_SIZE,
+      ...(roleFilter ? { role: roleFilter } : {}),
+      ...(statusFilter ? { isActive: statusFilter } : {}),
+      ...(search.trim() ? { search: search.trim() } : {}),
+    }),
+    [roleFilter, statusFilter, search]
+  );
+
+  const loadStatsAndListings = useCallback(async () => {
+    const [statsRes, listingsRes] = await Promise.all([
+      api.get('/admin/stats'),
+      api.get('/admin/listings'),
+    ]);
+    setStats(statsRes.data);
+    setListings(Array.isArray(listingsRes.data.listings) ? listingsRes.data.listings : []);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -43,65 +80,110 @@ export default function Admin() {
     try {
       const [statsRes, usersRes, listingsRes] = await Promise.all([
         api.get('/admin/stats'),
-        api.get('/admin/users', {
-          params: {
-            ...(roleFilter ? { role: roleFilter } : {}),
-            ...(search.trim() ? { search: search.trim() } : {}),
-          },
-        }),
+        api.get('/admin/users', { params: buildUserParams(1) }),
         api.get('/admin/listings'),
       ]);
 
       setStats(statsRes.data);
       setUsers(Array.isArray(usersRes.data.users) ? usersRes.data.users : []);
+      setTotalUsers(Number(usersRes.data.total) || 0);
+      setPage(1);
+      setHasMore(Boolean(usersRes.data.hasMore));
       setListings(Array.isArray(listingsRes.data.listings) ? listingsRes.data.listings : []);
     } catch (err) {
-      const status = err.response?.status;
-      if (status === 401 || status === 403) {
-        setErrorMsg(
-          'Bu panele erişim için yönetici (admin@koc.com) hesabıyla giriş yapmanız gerekiyor.'
-        );
-      } else {
-        setErrorMsg(err.response?.data?.hata || 'Yönetici paneli verileri yüklenemedi.');
-      }
+      setErrorMsg(errorMessage(err, 'Yönetici paneli verileri yüklenemedi.'));
     } finally {
       setLoading(false);
     }
-  }, [roleFilter, search]);
+  }, [buildUserParams]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  const handleToggleBan = async (user) => {
-    const actionLabel = user.is_active ? 'engellemek' : 'engelini kaldırmak';
-    if (!window.confirm(`${user.name} (${user.email}) kullanıcısını ${actionLabel} istiyor musunuz?`)) {
-      return;
+  const handleLoadMore = async () => {
+    if (!hasMore || loadingMore) return;
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    setErrorMsg('');
+    try {
+      const { data } = await api.get('/admin/users', { params: buildUserParams(nextPage) });
+      const incoming = Array.isArray(data.users) ? data.users : [];
+      setUsers((prev) => {
+        const ids = new Set(prev.map((u) => u.id));
+        return [...prev, ...incoming.filter((u) => !ids.has(u.id))];
+      });
+      setTotalUsers(Number(data.total) || totalUsers);
+      setPage(nextPage);
+      setHasMore(Boolean(data.hasMore));
+    } catch (err) {
+      setErrorMsg(errorMessage(err, 'Daha fazla kullanıcı yüklenemedi.'));
+    } finally {
+      setLoadingMore(false);
     }
+  };
 
-    setBusyId(`user-${user.id}`);
+  const executeToggleBan = async (targetUser) => {
+    setBusyId(`user-${targetUser.id}`);
     setFeedbackMsg('');
     setErrorMsg('');
     try {
-      const { data } = await api.patch(`/admin/users/${user.id}/ban`, {
-        is_active: !user.is_active,
+      const { data } = await api.patch(`/admin/users/${targetUser.id}/ban`, {
+        is_active: !targetUser.is_active,
       });
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? data.user : u)));
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? data.user : u)));
       setFeedbackMsg(data.mesaj || 'Kullanıcı durumu güncellendi.');
       const statsRes = await api.get('/admin/stats');
       setStats(statsRes.data);
     } catch (err) {
-      setErrorMsg(err.response?.data?.hata || 'Kullanıcı durumu değiştirilemedi.');
+      setErrorMsg(errorMessage(err, 'Kullanıcı durumu değiştirilemedi.'));
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleDeleteListing = async (listing) => {
-    if (!window.confirm(`"${listing.title}" ilanını kalıcı olarak silmek istiyor musunuz?`)) {
-      return;
-    }
+  const requestToggleBan = (targetUser) => {
+    const banning = targetUser.is_active;
+    setConfirmState({
+      title: banning ? 'Kullanıcıyı Engelle' : 'Engeli Kaldır',
+      message: banning
+        ? `${targetUser.name} (${targetUser.email}) engellenecek ve açık oturumu anında sonlandırılacak. Devam etmek istiyor musunuz?`
+        : `${targetUser.name} (${targetUser.email}) kullanıcısının engeli kaldırılacak. Devam etmek istiyor musunuz?`,
+      confirmLabel: banning ? 'Engelle' : 'Engeli Kaldır',
+      confirmVariant: banning ? 'danger' : 'primary',
+      onConfirm: () => executeToggleBan(targetUser),
+    });
+  };
 
+  const executeRoleChange = async (targetUser, nextRole) => {
+    setBusyId(`role-${targetUser.id}`);
+    setFeedbackMsg('');
+    setErrorMsg('');
+    try {
+      const { data } = await api.patch(`/admin/users/${targetUser.id}/role`, { role: nextRole });
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? data.user : u)));
+      setFeedbackMsg(`${targetUser.name} rolü "${ROLE_LABELS[nextRole] || nextRole}" olarak güncellendi.`);
+      const statsRes = await api.get('/admin/stats');
+      setStats(statsRes.data);
+    } catch (err) {
+      setErrorMsg(errorMessage(err, 'Kullanıcı rolü değiştirilemedi.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const requestRoleChange = (targetUser, nextRole) => {
+    if (nextRole === targetUser.role) return;
+    setConfirmState({
+      title: 'Rol Değişikliğini Onayla',
+      message: `${targetUser.name} kullanıcısının rolü "${ROLE_LABELS[targetUser.role]}" → "${ROLE_LABELS[nextRole]}" olarak değiştirilecek. Onaylıyor musunuz?`,
+      confirmLabel: 'Rolü Güncelle',
+      confirmVariant: 'primary',
+      onConfirm: () => executeRoleChange(targetUser, nextRole),
+    });
+  };
+
+  const executeDeleteListing = async (listing) => {
     setBusyId(`listing-${listing.id}`);
     setFeedbackMsg('');
     setErrorMsg('');
@@ -112,10 +194,45 @@ export default function Admin() {
       const statsRes = await api.get('/admin/stats');
       setStats(statsRes.data);
     } catch (err) {
-      setErrorMsg(err.response?.data?.hata || 'İlan silinemedi.');
+      setErrorMsg(errorMessage(err, 'İlan silinemedi.'));
     } finally {
       setBusyId(null);
     }
+  };
+
+  const requestDeleteListing = (listing) => {
+    setConfirmState({
+      title: 'İlanı Kalıcı Olarak Sil',
+      message: `"${listing.title}" ilanını kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`,
+      confirmLabel: 'İlanı Sil',
+      confirmVariant: 'danger',
+      onConfirm: () => executeDeleteListing(listing),
+    });
+  };
+
+  const handleCreateCoach = async (e) => {
+    e.preventDefault();
+    setCreatingCoach(true);
+    setErrorMsg('');
+    setFeedbackMsg('');
+    try {
+      const { data } = await api.post('/admin/coaches', coachForm);
+      setCoachModalOpen(false);
+      setCoachForm({ name: '', email: '', password: '' });
+      setFeedbackMsg(`"${data.user.name}" koç hesabı oluşturuldu.`);
+      await loadAll();
+      await loadStatsAndListings();
+    } catch (err) {
+      setErrorMsg(errorMessage(err, 'Koç hesabı oluşturulamadı.'));
+    } finally {
+      setCreatingCoach(false);
+    }
+  };
+
+  const handleConfirmProceed = async () => {
+    const action = confirmState?.onConfirm;
+    setConfirmState(null);
+    if (action) await action();
   };
 
   return (
@@ -123,6 +240,9 @@ export default function Admin() {
       <div className="admin-header">
         <h2>🛡️ Yönetici Paneli</h2>
         <div className="admin-header-actions">
+          <Button variant="primary" onClick={() => setCoachModalOpen(true)}>
+            + Koç Hesabı Oluştur
+          </Button>
           <button type="button" className="admin-refresh-btn" onClick={loadAll} disabled={loading}>
             {loading ? 'Yenileniyor...' : '↻ Yenile'}
           </button>
@@ -142,6 +262,11 @@ export default function Admin() {
               ? `${stats.users.students} öğrenci · ${stats.users.coaches} koç · ${stats.users.banned} engelli`
               : 'Veri bekleniyor'}
           </div>
+          {stats?.users && (
+            <div className="admin-stat-highlight">
+              Son 7 gün: +{stats.users.new_last_7_days ?? 0} yeni kayıt
+            </div>
+          )}
         </div>
 
         <div className="admin-stat-card green">
@@ -153,21 +278,23 @@ export default function Admin() {
         </div>
 
         <div className="admin-stat-card amber">
-          <div className="admin-stat-label">Koçluk Talepleri</div>
-          <div className="admin-stat-value">{stats?.requests?.total ?? '-'}</div>
+          <div className="admin-stat-label">Aktif Talepler</div>
+          <div className="admin-stat-value">{stats?.requests?.active ?? '-'}</div>
           <div className="admin-stat-sub">
             {stats?.requests
-              ? `${stats.requests.pending} beklemede · ${stats.requests.approved} onaylı · ${stats.requests.completed} tamamlandı`
+              ? `Toplam ${stats.requests.total} · ${stats.requests.pending} beklemede · ${stats.requests.approved} onaylı · ${stats.requests.paid} ödenmiş`
               : 'Veri bekleniyor'}
           </div>
         </div>
 
         <div className="admin-stat-card purple">
-          <div className="admin-stat-label">Platform Aktivitesi</div>
-          <div className="admin-stat-value">{stats?.activity?.messages ?? '-'}</div>
+          <div className="admin-stat-label">Toplam Ödeme Tutarı</div>
+          <div className="admin-stat-value">
+            {stats?.activity ? formatMoney(stats.activity.total_revenue) : '-'}
+          </div>
           <div className="admin-stat-sub">
             {stats?.activity
-              ? `mesaj · ${stats.activity.exams} deneme · ${stats.activity.notifications} bildirim`
+              ? `${stats.activity.payments} ödeme · ${stats.activity.messages} mesaj · ${stats.activity.exams} deneme`
               : 'Veri bekleniyor'}
           </div>
         </div>
@@ -180,7 +307,7 @@ export default function Admin() {
           className={`admin-tab-btn ${tab === 'users' ? 'active' : ''}`}
           onClick={() => setTab('users')}
         >
-          👥 Kullanıcılar ({users.length})
+          👥 Kullanıcılar ({totalUsers})
         </button>
         <button
           type="button"
@@ -207,6 +334,11 @@ export default function Admin() {
               <option value="coach">Koç</option>
               <option value="admin">Yönetici</option>
             </select>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="">Tüm Durumlar</option>
+              <option value="true">Aktif</option>
+              <option value="false">Engelli</option>
+            </select>
           </div>
 
           <div className="admin-table-wrap">
@@ -226,12 +358,12 @@ export default function Admin() {
                 {users.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
-                      {loading ? 'Kullanıcılar yükleniyor...' : 'Gösterilecek kullanıcı yok.'}
+                      {loading ? 'Kullanıcılar yükleniyor...' : 'Filtrelere uygun kullanıcı bulunamadı.'}
                     </td>
                   </tr>
                 ) : (
                   users.map((u) => {
-                    const isSelf = currentUser && Number(currentUser.id) === Number(u.id);
+                    const isSelf = Number(currentUser.id) === Number(u.id);
                     return (
                       <tr key={u.id}>
                         <td>#{u.id}</td>
@@ -240,9 +372,23 @@ export default function Admin() {
                         </td>
                         <td>{u.email}</td>
                         <td>
-                          <span className={`admin-pill role-${u.role}`}>
-                            {ROLE_LABELS[u.role] || u.role}
-                          </span>
+                          {isSelf ? (
+                            <span className={`admin-pill role-${u.role}`}>
+                              {ROLE_LABELS[u.role] || u.role}
+                            </span>
+                          ) : (
+                            <select
+                              className="admin-role-select"
+                              value={u.role}
+                              disabled={busyId === `role-${u.id}`}
+                              onChange={(e) => requestRoleChange(u, e.target.value)}
+                              aria-label={`${u.name} rolü`}
+                            >
+                              <option value="student">Öğrenci</option>
+                              <option value="coach">Koç</option>
+                              <option value="admin">Yönetici</option>
+                            </select>
+                          )}
                         </td>
                         <td>
                           <span className={`admin-pill ${u.is_active ? 'active' : 'banned'}`}>
@@ -255,7 +401,7 @@ export default function Admin() {
                             type="button"
                             className={`admin-action-btn ${u.is_active ? 'danger' : 'success'}`}
                             disabled={isSelf || busyId === `user-${u.id}`}
-                            onClick={() => handleToggleBan(u)}
+                            onClick={() => requestToggleBan(u)}
                             title={isSelf ? 'Kendi hesabınızı engelleyemezsiniz' : ''}
                           >
                             {busyId === `user-${u.id}`
@@ -272,6 +418,17 @@ export default function Admin() {
               </tbody>
             </table>
           </div>
+
+          <div className="admin-pagination">
+            <span className="admin-pagination-info">
+              Gösterilen: <b>{users.length}</b> / <b>{totalUsers}</b> kullanıcı
+            </span>
+            {hasMore && (
+              <Button variant="secondary" onClick={handleLoadMore} disabled={loadingMore}>
+                {loadingMore ? 'Yükleniyor...' : 'Daha Fazla Yükle'}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
@@ -284,6 +441,7 @@ export default function Admin() {
                 <tr>
                   <th>ID</th>
                   <th>Başlık</th>
+                  <th>Branş</th>
                   <th>Koç</th>
                   <th>Ücret</th>
                   <th>Durum</th>
@@ -294,7 +452,7 @@ export default function Admin() {
               <tbody>
                 {listings.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
+                    <td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
                       {loading ? 'İlanlar yükleniyor...' : 'Kayıtlı ilan bulunamadı.'}
                     </td>
                   </tr>
@@ -308,13 +466,14 @@ export default function Admin() {
                           <div style={{ fontSize: 12, color: '#64748b' }}>{item.description}</div>
                         )}
                       </td>
+                      <td>{item.subject || '-'}</td>
                       <td>
                         {item.coach_name || `Koç #${item.coach_id}`}
                         {item.coach_email && (
                           <div style={{ fontSize: 12, color: '#64748b' }}>{item.coach_email}</div>
                         )}
                       </td>
-                      <td>{item.price} ₺</td>
+                      <td>{formatMoney(item.price)}</td>
                       <td>
                         <span className={`admin-pill ${item.is_active ? 'active' : 'banned'}`}>
                           {item.is_active ? 'Aktif' : 'Pasif'}
@@ -326,7 +485,7 @@ export default function Admin() {
                           type="button"
                           className="admin-action-btn danger"
                           disabled={busyId === `listing-${item.id}`}
-                          onClick={() => handleDeleteListing(item)}
+                          onClick={() => requestDeleteListing(item)}
                         >
                           {busyId === `listing-${item.id}` ? '...' : 'İlanı Sil'}
                         </button>
@@ -339,6 +498,69 @@ export default function Admin() {
           </div>
         </div>
       )}
+
+      {/* Ortak Onay Modalı (window.confirm yerine) */}
+      <Modal
+        open={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+        title={confirmState?.title || 'Onay'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmState(null)}>
+              Vazgeç
+            </Button>
+            <Button
+              variant={confirmState?.confirmVariant || 'primary'}
+              onClick={handleConfirmProceed}
+            >
+              {confirmState?.confirmLabel || 'Onayla'}
+            </Button>
+          </>
+        }
+      >
+        <p style={{ margin: 0, lineHeight: 1.5 }}>{confirmState?.message}</p>
+      </Modal>
+
+      {/* Yeni Koç Hesabı Oluşturma Modalı */}
+      <Modal
+        open={coachModalOpen}
+        onClose={() => setCoachModalOpen(false)}
+        title="Yeni Koç Hesabı Oluştur"
+      >
+        <form onSubmit={handleCreateCoach} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Input
+            label="Ad Soyad"
+            placeholder="Örn. Ahmet Koç"
+            value={coachForm.name}
+            onChange={(e) => setCoachForm((p) => ({ ...p, name: e.target.value }))}
+            required
+          />
+          <Input
+            label="E-posta"
+            type="email"
+            placeholder="ahmet@koc.com"
+            value={coachForm.email}
+            onChange={(e) => setCoachForm((p) => ({ ...p, email: e.target.value }))}
+            required
+          />
+          <Input
+            label="Geçici Şifre"
+            type="password"
+            placeholder="En az 6 karakter"
+            value={coachForm.password}
+            onChange={(e) => setCoachForm((p) => ({ ...p, password: e.target.value }))}
+            required
+          />
+          <div className="flex" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+            <Button variant="secondary" type="button" onClick={() => setCoachModalOpen(false)}>
+              İptal
+            </Button>
+            <Button variant="primary" type="submit" disabled={creatingCoach}>
+              {creatingCoach ? 'Oluşturuluyor...' : 'Koç Oluştur'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
