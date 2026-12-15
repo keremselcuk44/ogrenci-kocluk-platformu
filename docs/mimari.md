@@ -1,13 +1,13 @@
-# 🏗️ Sistem Mimarisi — Öğrenci Koçluk ve Gelişim Platformu
+# 🏗️ Sistem Mimarisi — Öğrenci Koçluk ve Gelişim Platformu (v2)
 
 **Sorumlu:** Emir Ali  
-**Mimari Yaklaşım:** Modüler Monolit (Modular Monolith) + Olay Güdümlü İç İletişim (EventBus / Observer) + Gerçek Zamanlı WebSocket (Socket.IO)
+**Mimari Yaklaşım:** Modüler Monolit (Modular Monolith) + Olay Güdümlü İç İletişim (EventBus / Observer) + JWT Korumalı Gerçek Zamanlı WebSocket (Socket.IO)
 
 ---
 
 ## 1. Yüksek Düzey Sistem ve Konteyner Mimarisi
 
-Uygulama Docker Compose üzerinde üç ana servis olarak çalışır. Geliştiricilerin yerel makinelerine Node.js veya PostgreSQL kurmasına gerek kalmadan tüm ortam izole konteynerlerde ayağa kalkar.
+Uygulama Docker Compose üzerinde üç ana servis olarak çalışır.
 
 ```mermaid
 flowchart LR
@@ -16,17 +16,58 @@ flowchart LR
     Backend["Backend Konteyneri\nNode.js + Express + Socket.IO\nlocalhost:5000"]
     DB[("PostgreSQL 16\nkoc_db\nlocalhost:5432")]
 
-    Browser -- "HTTP / WebSocket" --> Frontend
+    Browser -- "HTTP / SPA" --> Frontend
     Browser -- "REST API (Axios + JWT)" --> Backend
-    Browser <-- "Socket.IO (Sohbet + Bildirim)" --> Backend
+    Browser <-- "Socket.IO (JWT Handshake + Sohbet + Bildirim + force-logout)" --> Backend
     Backend -- "pg Pool (SQL)" --> DB
 ```
 
 ---
 
-## 2. Modüler Monolit Backend Yapısı
+## 2. Frontend Katman Mimarisi (`AuthContext → ProtectedRoute → Layout → Sayfa`)
 
-Backend tek bir dağıtılabilir servis olarak çalışır ancak iş alanları (`modules/`) birbirinden kesin sınırlarla ayrılmıştır. Modüller doğrudan birbirini çağırmak yerine ortak `EventBus` üzerinden gevşek bağlı (loosely coupled) şekilde haberleşir.
+Tüm uygulama tek bir `AuthProvider` ile sarılıdır; sayfa erişimleri `ProtectedRoute` ve `GuestRoute` üzerinden rol bazlı olarak korunur, yerleşim ise oturum durumuna göre (`PublicLayout`, `AdaptiveLayout`, `AppLayout`) seçilir.
+
+```mermaid
+flowchart TD
+    Main["main.jsx (BrowserRouter + AuthProvider)"]
+    AuthCtx["AuthContext.jsx\nuseAuth() · /api/auth/me doğrulama\n401 & force-logout → otomatik çıkış"]
+    App["App.jsx (Routes)"]
+
+    subgraph Guards["Erişim ve Düzen Katmanı"]
+        PubLayout["PublicLayout\nÜst menü + Alt bilgi"]
+        GuestGuard["GuestRoute\nSadece giriş yapmamış ziyaretçi"]
+        AdaptLayout["AdaptiveLayout\nZiyaretçi → PublicLayout\nGirişli → AppLayout"]
+        ProtGuard["ProtectedRoute\nGiriş zorunlu → yoksa /login\nYanlış rol → 403 Forbidden"]
+        AppLayout["AppLayout\nRol bazlı yan menü (navigation.js)\nÜst çubuk + Profil/Çıkış + NotificationCenter 🔔"]
+    end
+
+    subgraph Pages["Sayfalar"]
+        PLand["/ → Landing.jsx\n* → NotFound (404)"]
+        PAuth["/login, /register → Login, Register"]
+        PList["/listings → Listings.jsx"]
+        PCommon["/profile → Profile.jsx\n/chat → Chat.jsx (?user=)"]
+        PStuCoach["/panel → Home.jsx\n/requests → Requests.jsx\n/plan → StudyPlan.jsx\n/exams → Exams.jsx"]
+        PStudent["/payment/:requestId → Payment.jsx"]
+        PAdmin["/admin → Admin.jsx"]
+    end
+
+    Main --> AuthCtx --> App
+    App --> PubLayout --> PLand
+    App --> GuestGuard --> PAuth
+    App --> AdaptLayout --> PList
+    App --> ProtGuard --> AppLayout
+    AppLayout --> PCommon
+    AppLayout --> PStuCoach
+    AppLayout --> PStudent
+    AppLayout --> PAdmin
+```
+
+---
+
+## 3. Modüler Monolit Backend Yapısı
+
+Backend tek bir dağıtılabilir servis olarak çalışır ancak iş alanları (`modules/`) birbirinden kesin sınırlarla ayrılmıştır. `authMiddleware.js` her istekte kullanıcıyı veritabanından (`is_active`, `role`) doğrular; `chat.socket.js` aynı doğrulamayı Socket.IO `io.use()` ara katmanında uygular.
 
 ```mermaid
 flowchart TD
@@ -34,22 +75,22 @@ flowchart TD
 
     subgraph Shared["Ortak Katman (shared/ & config/)"]
         DB["config/db.js (PostgreSQL Pool)"]
-        AuthMW["middleware/authMiddleware.js (JWT & RBAC)"]
+        AuthMW["middleware/authMiddleware.js (JWT + DB is_active & RBAC)"]
         ErrMW["middleware/errorHandler.js"]
         BaseRepo["BaseRepository.js (Repository Kalıbı)"]
         Bus["EventBus.js (Observer Kalıbı)"]
     end
 
     subgraph Modules["İş Modülleri (modules/)"]
-        MAuth["auth (Kerem)\nUserFactory"]
-        MExam["exam-analysis (Kerem)\nNetCalculator"]
+        MAuth["auth (Kerem)\nUserFactory + profile/password"]
+        MExam["exam-analysis (Kerem)\nNetCalculator (Strategy)"]
         MList["listings (Recep)\nListingRepository"]
-        MReq["requests (Recep)\nRequestContext"]
+        MReq["requests (Recep)\nRequestContext (State)"]
         MPay["payment (Recep)"]
         MPlan["study-plan (Kenan)"]
-        MChat["chat (Emir Ali)\nREST + Socket.IO"]
-        MNotif["notifications (Emir Ali)\nObserver Dinleyicileri"]
-        MAdmin["admin (Emir Ali)\nYönetici API"]
+        MChat["chat (Emir Ali)\nJWT Socket.IO + Rol Bazlı Kişiler"]
+        MNotif["notifications (Emir Ali)\nObserver + link + force-logout"]
+        MAdmin["admin (Emir Ali)\npublic-stats + Yönetim API"]
     end
 
     Server --> AuthMW
@@ -61,7 +102,7 @@ flowchart TD
     MList --> BaseRepo
     MReq --> Bus
     MPay --> Bus
-    MPlan --> DB
+    MPlan --> Bus
     MChat --> BaseRepo
     MChat --> Bus
     MNotif --> BaseRepo
@@ -73,53 +114,50 @@ flowchart TD
 
 ---
 
-## 3. Gerçek Zamanlı Sohbet ve Observer Bildirim Akışı
-
-Aşağıdaki sıra diyagramı, bir öğrencinin koçuna mesaj göndermesi veya başka bir modülün (`requests`, `exam-analysis`, `payment`) olay yayınlaması durumunda `EventBus`, `PostgreSQL` ve `Socket.IO` bileşenlerinin nasıl birlikte çalıştığını gösterir.
+## 4. JWT Korumalı Sohbet, Observer Bildirim ve `force-logout` Akışı
 
 ```mermaid
 sequenceDiagram
-    actor Ogrenci as Öğrenci Tarayıcı (Chat.jsx)
-    participant ChatSocket as chat.socket.js
+    actor Istemci as İstemci Tarayıcı (Chat / AppLayout)
+    participant SocketMW as chat.socket.js (io.use JWT)
     participant ChatRepo as ChatRepository
     participant DB as PostgreSQL
     participant Bus as EventBus (Observer)
     participant NotifObs as notification.observers.js
-    participant NotifRepo as NotificationRepository
-    actor Koc as Koç Tarayıcı (Chat.jsx + NotificationCenter)
+    actor Alici as Hedef Kullanıcı Tarayıcı
 
-    Note over Ogrenci,Koc: Her iki kullanıcı bağlandığında socket.emit("join", userId) çağırır.
-    Ogrenci->>ChatSocket: socket.emit("message", { to, from, text })
-    ChatSocket->>ChatRepo: saveMessage({ senderId, receiverId, content })
-    ChatRepo->>DB: INSERT INTO messages (...) RETURNING *
-    DB-->>ChatRepo: Kaydedilen mesaj satırı
-    ChatRepo-->>ChatSocket: Mesaj nesnesi
-    ChatSocket->>Koc: io.to("user:2").emit("message", payload)
-    ChatSocket-->>Ogrenci: ack({ ok: true, message })
+    Istemci->>SocketMW: socket.connect() { auth: { token } }
+    SocketMW->>DB: SELECT id, name, role, is_active FROM users WHERE id = $1
+    alt Token geçersiz veya is_active = FALSE
+        SocketMW-->>Istemci: connect_error (Bağlantı reddedilir)
+    else Doğrulama başarılı
+        SocketMW->>SocketMW: socket.data.userId = user.id & socket.join("user:" + id)
+        SocketMW-->>Istemci: joined { userId, room }
+    end
 
-    ChatSocket->>Bus: EventBus.publish(EVENTS.NEW_MESSAGE, { to, from, senderName, text })
-    Bus->>NotifObs: Abone dinleyici tetiklenir
-    NotifObs->>NotifRepo: createNotification({ userId: 2, type: "mesaj", message })
-    NotifRepo->>DB: INSERT INTO notifications (...) RETURNING *
-    DB-->>NotifRepo: Bildirim satırı
-    NotifObs->>Koc: io.to("user:2").emit("notification", payload)
-    Note over Koc: Sağ altta Toast açılır ve 🔔 okunmamış sayacı +1 artar.
+    Istemci->>SocketMW: socket.emit("message", { to, text })
+    Note over SocketMW: from her zaman socket.data.userId'dir; canChatWith() yetki kontrolü yapılır
+    SocketMW->>ChatRepo: saveMessage({ senderId, receiverId, content })
+    ChatRepo->>DB: INSERT INTO messages (...)
+    SocketMW->>Alici: io.to("user:to").emit("message", payload)
+    SocketMW->>Bus: EventBus.publish(EVENTS.NEW_MESSAGE, ...)
+    Bus->>NotifObs: Observer tetiklenir (notifications tablosuna yazar + link ekler)
+    NotifObs->>Alici: io.to("user:to").emit("notification", { ..., link: "/chat?user=..." })
+
+    Note over Bus,Alici: Admin kullanıcıyı engellerse (PATCH /api/admin/users/:id/ban)
+    Bus->>NotifObs: EventBus.publish(EVENTS.USER_BANNED, { userId, isActive: false })
+    NotifObs->>Alici: io.to("user:id").emit("force-logout") + disconnectSockets(true)
+    Note over Alici: socket.js → window.dispatchEvent('auth:logout') → AuthContext çıkış yaptırır (/login)
 ```
 
 ---
 
-## 4. Katmanlar ve Ekip Sorumluluk Haritası
+## 5. Ekip Sorumluluk Haritası
 
 | Katman / Klasör | Sorumlu | Açıklama |
 |---|---|---|
-| `backend/src/modules/auth`, `exam-analysis` | Kerem | JWT kimlik doğrulama, Factory & Strategy kalıpları |
-| `backend/src/modules/listings`, `requests`, `payment`, `database/` | Recep | Veritabanı şeması, Repository & State kalıpları |
-| `backend/src/modules/study-plan`, `frontend/src/App.jsx`, `pages/study-plan` | Kenan | Çalışma planı, genel yerleşim ve Recharts grafikleri |
-| `backend/src/modules/chat`, `notifications`, `admin`, `shared/EventBus.js` | Emir Ali | Anlık sohbet, Observer bildirim altyapısı, yönetici API |
-| `frontend/src/api/socket.js`, `pages/chat`, `pages/admin`, `docs/` | Emir Ali | Sohbet & bildirim arayüzü, yönetici paneli, tüm dokümantasyon |
-
----
-
-## 5. Menü Bildirim Entegrasyonu (`App.jsx`)
-
-Bildirim zili ve anlık Toast bileşeni (`frontend/src/pages/chat/NotificationCenter.jsx`), ortak yan menüye (`frontend/src/App.jsx` → `<NotificationCenter placement="sidebar" />`) entegre edilmiştir. Böylece kullanıcı hangi sayfada olursa olsun okunmamış bildirim sayısını (🔔 rozeti) ve anlık Toast bildirimlerini görebilir.
+| `backend/src/modules/auth`, `exam-analysis`, `frontend/src/context/AuthContext.jsx`, `components/ProtectedRoute.jsx` | Kerem | JWT + DB doğrulama, AuthContext, route guard, Factory & Strategy kalıpları |
+| `backend/src/modules/listings`, `requests`, `payment`, `database/` | Recep | Veritabanı şeması, Repository & State kalıpları, ilan/talep/ödeme |
+| `backend/src/modules/study-plan`, `frontend/src/App.jsx`, `layouts/`, `components/`, `charts/`, `pages/Landing.jsx`, `Home.jsx` | Kenan | Site yerleşimi, rol bazlı menü, tanıtım & panel ekranları, çalışma planı |
+| `backend/src/modules/chat`, `notifications`, `admin`, `shared/EventBus.js` | Emir Ali | JWT korumalı Socket.IO sohbet, Observer bildirimler, `force-logout`, yönetici & `public-stats` API |
+| `frontend/src/api/socket.js`, `pages/chat`, `pages/admin`, `docs/` | Emir Ali | Sohbet & bildirim arayüzü, yönetici paneli ekranı, tüm dokümantasyon |

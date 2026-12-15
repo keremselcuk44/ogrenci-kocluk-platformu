@@ -1,8 +1,8 @@
-# 🎤 Sunum Slayt Planı ve Canlı Demo Senaryosu
+# 🎤 Sunum Slayt Planı ve 10 Adımlık Canlı Demo Senaryosu (v2)
 
 **Proje:** Öğrenci Koçluk ve Gelişim Platformu  
 **Hazırlayan:** Emir Ali  
-**Hedef Süre:** ~12–15 Dakika (Sunum: 9 dk + Canlı Demo: 5 dk)
+**Hedef Süre:** ~12–15 Dakika (Sunum: 8 dk + Canlı Demo: 6 dk)
 
 ---
 
@@ -10,99 +10,67 @@
 
 ### Slayt 1 — Kapak
 - **Başlık:** Öğrenci Koçluk ve Gelişim Platformu
-- **Alt Başlık:** Yazılım ve Tasarım Mimarisi — Modüler Monolit Web Uygulaması
+- **Alt Başlık:** Yazılım ve Tasarım Mimarisi — Modüler Monolit Web Uygulaması (v2)
 - **Ekip:** Kerem · Recep · Kenan · Emir Ali
 
 ### Slayt 2 — Problem Tanımı ve Amaç
-- Sınav hazırlık sürecinde öğrencilerin net takibi, çalışma planı ve koç iletişiminin dağınık araçlarda (Excel, WhatsApp vb.) yürütülmesi.
-- **Çözüm:** İlan, talep, deneme analizi, çalışma planı, anlık sohbet ve otomatik bildirimleri tek platformda toplayan bütünleşik sistem.
+- Sınav hazırlık sürecinde ilan, talep, deneme analizi, çalışma planı ve koç iletişiminin tek ve güvenli platformda birleştirilmesi.
 
-### Slayt 3 — Sistem Mimarisi (Modüler Monolit + Docker)
-- Görsel: `docs/mimari.md` içindeki konteyner akış diyagramı (`Tarayıcı → Frontend:3000 ⇄ Backend:5000 ⇄ PostgreSQL:5432`).
-- Neden Modüler Monolit? Bağımsız geliştirme klasörleri, düşük kurulum maliyeti, PR tabanlı güvenli entegrasyon.
+### Slayt 3 — Sistem ve Frontend Mimarisi
+- Konteyner akışı (`Frontend:3000 ⇄ Backend:5000 ⇄ PostgreSQL:5432`) ve Frontend katmanları (`AuthContext → ProtectedRoute → Layout → Sayfa` — bkz. `docs/mimari.md`).
 
 ### Slayt 4 — Veritabanı Tasarımı (9 Tablo)
-- Görsel: `docs/veritabani.md` ER diyagramı.
-- Tabloların ekiplere göre dağılımı (`users`, `exams`, `exam_results`, `listings`, `requests`, `payments`, `study_tasks`, `messages`, `notifications`).
+- `docs/veritabani.md` ER diyagramı ve bütünlük kuralları (`one_active_request`, `payments.request_id` tekilliği).
 
 ### Slayt 5 — Tasarım Kalıplarına Genel Bakış (5 Kalıp)
-- Özet tablo:
-  - **Factory** (`UserFactory`) — Kerem
-  - **Strategy** (`NetCalculator`) — Kerem
-  - **State** (`RequestContext`) — Recep
-  - **Repository** (`BaseRepository`) — Recep
-  - **Observer** (`EventBus` + `notification.observers.js`) — **Emir Ali**
+- **Observer** (`EventBus` + `notification.observers.js` — **Emir Ali**), **Factory** (`UserFactory`), **Strategy** (`NetCalculator`), **State** (`RequestContext`), **Repository** (`BaseRepository`).
 
 ### Slayt 6 — Factory & Strategy Kalıpları (Kerem)
-- `UserFactory.create(role, data)` ile role özel izinler.
-- `NetCalculator` ile TYT/AYT (4 yanlış 1 doğru) ve LGS (3 yanlış 1 doğru) net hesaplama stratejileri.
+- Rol nesneleri ve TYT/AYT/LGS net stratejileri.
 
 ### Slayt 7 — State & Repository Kalıpları (Recep)
-- `RequestContext` durum diyagramı (`PENDING → APPROVED → PAID → COMPLETED / CANCELLED`).
-- `BaseRepository` ile SQL soyutlama ve kod tekrarının önlenmesi.
+- Talep durum makinesi (`PENDING → APPROVED → PAID → COMPLETED / CANCELLED`) ve ortak CRUD katmanı.
 
-### Slayt 8 — Observer Kalıbı: Derinlemesine İnceleme (Emir Ali)
-- **Anlatım Analojisi:** *"YouTube aboneliği gibi çalışır: Bir kanal yeni video (olay) yayınlar; aboneler (dinleyiciler) anında haberdar olur. Kanal aboneleri tek tek tanımak zorunda değildir."*
-- Kod kesiti:
-  ```js
-  // Yayınlayıcı (ör. requests veya exams modülü)
-  EventBus.publish(EventBus.EVENTS.REQUEST_STATUS_CHANGED, { userId: 3, status: 'APPROVED' });
+### Slayt 8 — Observer Kalıbı ve Anlık Bildirimler (Emir Ali)
+- `EventBus.publish(...)` → `notification.observers.js` → PostgreSQL kaydı + `link` eşleme + Socket.IO anlık Toast & 🔔 rozeti.
+- Dinlenen 7 olay: `REQUEST_CREATED`, `REQUEST_STATUS_CHANGED`, `EXAM_ADDED`, `PAYMENT_COMPLETED`, `NEW_MESSAGE`, `TASK_COMPLETED`, `USER_BANNED`.
 
-  // Dinleyici (notification.observers.js)
-  EventBus.subscribe(EVENTS.REQUEST_STATUS_CHANGED, async ({ userId, status }) => {
-    await repo.createNotification({ userId, type: 'talep', message: ... });
-    io.to(`user:${userId}`).emit('notification', ...);
-  });
-  ```
-- **Mimari Kazanç:** Gevşek bağlılık (low coupling), tek yerden yönetilen `EVENTS` sabitleri, hata izolasyonu.
+### Slayt 9 — Socket.IO Güvenliği ve `force-logout` (Emir Ali)
+- `io.use()` ara katmanında JWT + veritabanı `is_active` doğrulaması.
+- Sunucu tarafı oda ataması (`user:<socket.data.userId>`) ve `from` sahteciliğinin engellenmesi.
+- Rol bazlı sohbet yetkisi (`canChatWith` → yetkisiz erişimde `403`).
+- Yönetici engellemesinde `USER_BANNED` → `force-logout` → açık tarayıcı sekmesinin anında `/login`'e düşmesi.
 
-### Slayt 9 — Gerçek Zamanlı Sohbet ve Bildirim Mimarisi (Emir Ali)
-- Görsel: `docs/mimari.md` Socket.IO Sequence Diagram.
-- Her kullanıcı bağlandığında kendi odasına katılır (`user:<id>`).
-- Mesaj hem PostgreSQL `messages` tablosuna kaydedilir hem de `EventBus` üzerinden `NEW_MESSAGE` olayıyla karşı tarafa bildirim üretir.
-
-### Slayt 10 — Yönetici Paneli ve Güvenlik (Emir Ali)
-- `requireAuth` + `requireRole('admin')` ile çift katmanlı yetkilendirme.
-- İstatistik kartları, kullanıcı arama/filtreleme, ban/engel kaldırma ve ilan denetimi.
+### Slayt 10 — Yönetici Paneli ve Rol Bazlı Erişim (Emir Ali)
+- "Kim nereye girebilir?" rol-sayfa matrisi (`docs/kullanici-kilavuzu.md`).
+- İstatistik kartları (son 7 gün yeni kayıt, aktif talep, toplam ödeme tutarı), filtreli/sayfalamalı kullanıcı yönetimi, onay modalı ve herkese açık `GET /api/admin/public-stats`.
 
 ### Slayt 11 — Ekip Çalışma Süreci (GitHub Flow)
-- `feature/* → PR + Code Review + Approve → dev → main` akışı.
-- Dosya sahipliği disiplini ile sıfır çakışma (merge conflict) hedefi.
+- `feature/* → PR + Code Review → dev → main` ve dosya sahipliği disiplini.
 
 ### Slayt 12 — Canlı Demo ve Soru-Cevap
-- Canlı demo geçişi.
+- 10 adımlık uçtan uca canlı demo geçişi.
 
 ---
 
-## Bölüm 2: Adım Adım Canlı Demo Senaryosu
+## Bölüm 2: 10 Adımlık Uçtan Uca Canlı Demo Senaryosu
 
-### Hazırlık (Sunumdan 5 Dakika Önce)
-1. Docker Desktop açık olmalı.
-2. Proje klasöründe servisleri başlat:
+### Hazırlık
+1. Temiz ortamı başlat:
    ```bash
+   docker compose down -v
    docker compose up --build
    ```
-3. Sağlık kontrollerini doğrula:
-   - `http://localhost:5000/api/health` → `{"durum":"çalışıyor","veritabani":"bağlı"}`
-   - `http://localhost:3000` → "Backend: çalışıyor · Veritabanı: bağlı"
-4. İki tarayıcı penceresi yan yana aç:
-   - **Sol Pencere (Normal):** Mehmet Öğrenci (`mehmet@koc.com` / `123456`)
-   - **Sağ Pencere (Gizli):** Ayşe Koç (`ayse@koc.com` / `123456`)
+2. İki tarayıcı penceresi (Normal + Gizli) hazırla; adres: `http://localhost:3000`.
 
-### Demo Akışı (5 Dakika)
-
-1. **Sistem Sağlık ve İlanlar (30 sn):**
-   - Ana sayfada veritabanı bağlantısını ve `/listings` sayfasında koç ilanlarını göster.
-2. **Gerçek Zamanlı Sohbet — Socket.IO (90 sn):**
-   - Sol pencerede (`/chat`) Mehmet Öğrenci olarak Ayşe Koç'u seç ve `"Merhaba hocam, bu haftaki türev ödevini bitirdim."` mesajını gönder.
-   - Sağ pencerede (Ayşe Koç) mesajın sayfa yenilenmeden anında belirdiğini, yazarken `"yazıyor..."` göstergesinin çalıştığını ve sağ altta **Yeni Mesaj Toast** bildiriminin açıldığını göster.
-   - Sayfayı yenileyerek mesajın PostgreSQL `messages` tablosundan geri yüklendiğini kanıtla.
-3. **Observer Kalıbı ve Anlık Bildirimler (90 sn):**
-   - Üst bardaki **🔔 Bildirimler** butonuna tıkla; okunmamış sayısını ve bildirim listesini göster.
-   - Açılır pencerenin altındaki **Test: Talep Onayı** veya **Test: Yeni Deneme** butonuna basarak `EventBus → Observer → PostgreSQL → Socket.IO → Toast + 🔔 Sayacı` akışını canlı göster.
-   - Bir bildirime tıklayarak okundu işaretlenmesini (`PATCH /api/notifications/:id/read`) ve rozetin 1 azalmasını göster.
-4. **Yönetici Paneli ve Rol Koruması (60 sn):**
-   - Öğrenci oturumuyla `/admin` sayfasına girildiğinde `403` yetkisiz erişim uyarısını göster.
-   - `admin@koc.com` ile giriş yap; `/admin` ekranında kullanıcı/ilan/talep istatistik kartlarını, kullanıcı arama/filtrelemeyi ve bir kullanıcının durumunu `Engelle` / `Engeli Kaldır` ile değiştirmeyi göster.
-5. **Kapanış (30 sn):**
-   - GitHub üzerindeki `docs/` klasöründe otomatik çizilen Mermaid mimari, ER ve UML sınıf diyagramlarını göstererek sunumu sonlandır.
+### Demo Adımları
+1. **Ziyaretçi ve Route Koruması:** Ana sayfayı (`/`) ve ilanları (`/listings`) gez; `/panel`, `/exams`, `/admin` adreslerine girmeye çalış → `/login`'e yönlendiğini göster.
+2. **Öğrenci Kaydı ve Rol Menüsü:** `/register` üzerinden yeni öğrenci hesabı oluştur → otomatik girişle `/panel` açılır; yan menüde yalnızca öğrenci sayfaları vardır.
+3. **Talep ve Onay Bildirimi:** Öğrenci bir koç ilanına talep gönderir. Gizli pencerede `ayse@koc.com` (şifre `123456`) ile giriş yapıp "Gelen Talepler"den onaylar → öğrenci ekranında anlık bildirim Toast'ı çıkar ve 🔔 sayacı artar; tıklayınca `/requests` açılır.
+4. **Demo Ödeme:** Öğrenci onaylanan talep için demo ödemeyi tamamlar (`/payment/:requestId`) → talep `PAID` olur, koça anlık ödeme bildirimi gider.
+5. **Koçun Öğrencileri ve Görev Atama:** Koç panelde yalnızca bu aktif öğrenciyi görür (başka koçların öğrencilerini görmez) ve `/plan` üzerinden görev atar.
+6. **Görev Tamamlama ve Deneme Analizi:** Öğrenci görevi tamamlar (`TASK_COMPLETED` bildirimi) ve yeni bir TYT denemesi ekler → net otomatik hesaplanır, grafik güncellenir, koça deneme bildirimi gider.
+7. **Güvenli Sohbet (İki Pencere):** Koç öğrencinin denemelerini inceler; `/chat?user=<id>` üzerinden iki pencerede anlık mesajlaşırlar (JWT korumalı Socket.IO; yetkisiz kullanıcıya `403`).
+8. **Yönetici Engelleme ve `force-logout`:** `admin@koc.com` ile `/admin` ekranına gir; istatistik kartlarını (son 7 gün, aktif talep, toplam ödeme) göster ve öğrenciyi onay modalıyla engelle → öğrencinin açık sekmesi anında `/login`'e düşer ve tekrar giriş yapamaz.
+9. **Profil ve Çıkış:** `/profile` sayfasından ad ve şifre değiştir, ardından "Çıkış Yap"a tıkla ve korumalı sayfaların artık açılmadığını doğrula.
+10. **Mobil Uyumluluk:** Tarayıcıyı daraltarak çekmece menünün (drawer) ve sayfaların mobilde sorunsuz çalıştığını göster.

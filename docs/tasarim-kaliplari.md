@@ -46,13 +46,16 @@ classDiagram
         +PAYMENT_COMPLETED
         +NEW_MESSAGE
         +USER_BANNED
+        +TASK_COMPLETED
     }
 
     class NotificationObservers {
         -SocketIOServer io
         -NotificationRepository repo
         +register(io) Function
+        +resolveNotificationLink(type, meta) string
         -saveAndEmit(payload) Promise
+        -emitForceLogout(userId) void
     }
 
     class NotificationRepository {
@@ -265,7 +268,8 @@ classDiagram
         +saveMessage(data) Promise
         +getConversation(userId, otherUserId, opts) Promise
         +markConversationAsRead(receiverId, senderId) Promise
-        +getContactsForUser(userId) Promise
+        +canChatWith(user, otherUserId) Promise
+        +getContactsForUser(user) Promise
     }
 
     class NotificationRepository {
