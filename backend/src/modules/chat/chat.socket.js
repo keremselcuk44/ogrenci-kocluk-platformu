@@ -1,46 +1,107 @@
-// Sorumlu: Emir Ali — Socket.IO anlık sohbet
+// Sorumlu: Emir Ali — Socket.IO anlık sohbet (JWT kimlik doğrulamalı)
+const jwt = require('jsonwebtoken');
+const db = require('../../config/db');
 const EventBus = require('../../shared/EventBus');
 const ChatRepository = require('./chat.repository');
 
 const { EVENTS } = EventBus;
 
+function extractToken(socket) {
+  const authToken = socket.handshake?.auth?.token;
+  if (authToken && typeof authToken === 'string') {
+    return authToken.startsWith('Bearer ') ? authToken.slice(7).trim() : authToken.trim();
+  }
+  const header = socket.handshake?.headers?.authorization || '';
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
+  }
+  return null;
+}
+
 module.exports = (io, customRepo = null) => {
   const repo = customRepo || new ChatRepository();
 
-  io.on('connection', (socket) => {
-    console.log('🔌 Bağlandı:', socket.id);
+  // E1: Socket.IO kimlik doğrulama ara katmanı (JWT + DB is_active kontrolü)
+  if (typeof io.use === 'function') {
+    io.use(async (socket, next) => {
+      try {
+        const token = extractToken(socket);
+        if (!token) {
+          return next(new Error('Kimlik doğrulama gerekli'));
+        }
 
-    // Frontend bağlanınca: socket.emit('join', userId)
-    socket.on('join', (userId, ack) => {
-      const uid = Number(userId);
-      if (!Number.isInteger(uid) || uid <= 0) {
-        if (typeof ack === 'function') ack({ ok: false, hata: 'Geçersiz kullanıcı kimliği' });
+        let payload;
+        try {
+          payload = jwt.verify(token, process.env.JWT_SECRET);
+        } catch {
+          return next(new Error('Geçersiz veya süresi dolmuş oturum'));
+        }
+
+        const userId = Number(payload?.id ?? payload?.userId ?? payload?.sub);
+        if (!Number.isInteger(userId) || userId <= 0) {
+          return next(new Error('Geçersiz kullanıcı kimliği'));
+        }
+
+        const { rows } = await db.query(
+          'SELECT id, name, email, role, is_active FROM users WHERE id = $1',
+          [userId]
+        );
+        const user = rows[0];
+        if (!user) {
+          return next(new Error('Geçersiz oturum'));
+        }
+        if (!user.is_active) {
+          return next(new Error('Hesabınız askıya alınmış'));
+        }
+
+        socket.data.userId = user.id;
+        socket.data.userRole = user.role;
+        socket.data.userName = user.name;
+        return next();
+      } catch (err) {
+        return next(new Error('Bağlantı doğrulanamadı'));
+      }
+    });
+  }
+
+  io.on('connection', (socket) => {
+    const authUserId = Number(socket.data?.userId);
+    if (!Number.isInteger(authUserId) || authUserId <= 0) {
+      socket.disconnect(true);
+      return;
+    }
+
+    const ownRoom = `user:${authUserId}`;
+    // Sunucu doğrulanmış kullanıcıyı kendisi odasına alır; istemcinin join değerine güvenilmez
+    socket.join(ownRoom);
+    console.log(`🔌 Bağlandı: user:${authUserId} (${socket.id})`);
+    socket.emit('joined', { userId: authUserId, room: ownRoom });
+
+    // Eski istemciler join gönderirse başkasının odasına girmeyi engelle
+    socket.on('join', (requestedId, ack) => {
+      if (requestedId !== undefined && Number(requestedId) !== authUserId) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, hata: 'Başka bir kullanıcının odasına katılamazsınız' });
+        }
         return;
       }
-
-      if (socket.data.userId && socket.data.userId !== uid) {
-        socket.leave(`user:${socket.data.userId}`);
-      }
-
-      socket.data.userId = uid;
-      socket.join(`user:${uid}`);
-      console.log(`👤 Kullanıcı user:${uid} odasına katıldı (${socket.id})`);
-
+      socket.join(ownRoom);
       if (typeof ack === 'function') {
-        ack({ ok: true, room: `user:${uid}`, userId: uid });
+        ack({ ok: true, room: ownRoom, userId: authUserId });
       }
-      socket.emit('joined', { userId: uid, room: `user:${uid}` });
     });
 
-    // Mesaj: socket.emit('message', { to, from, text })
+    // Mesaj: from alanı her zaman sunucudaki socket.data.userId'dir
     socket.on('message', async (msg = {}, ack) => {
       try {
-        const from = Number(msg.from ?? socket.data.userId);
+        const from = Number(socket.data.userId);
+        const fromRole = socket.data.userRole;
+        const senderName = socket.data.userName || `Kullanıcı #${from}`;
         const to = Number(msg.to);
         const text = String(msg.text ?? msg.content ?? '').trim();
 
-        if (!Number.isInteger(from) || from <= 0 || !Number.isInteger(to) || to <= 0) {
-          const errRes = { ok: false, hata: 'Geçerli gönderici (from) ve alıcı (to) gerekli' };
+        if (!Number.isInteger(to) || to <= 0) {
+          const errRes = { ok: false, hata: 'Geçerli bir alıcı (to) gerekli' };
           if (typeof ack === 'function') ack(errRes);
           socket.emit('message:error', errRes);
           return;
@@ -53,22 +114,15 @@ module.exports = (io, customRepo = null) => {
           return;
         }
 
-        let saved = null;
-        try {
-          saved = await repo.saveMessage({ senderId: from, receiverId: to, content: text });
-        } catch (dbErr) {
-          console.error('❌ Mesaj veritabanına kaydedilemedi:', dbErr.message);
+        const allowed = await repo.canChatWith({ id: from, role: fromRole }, to);
+        if (!allowed) {
+          const errRes = { ok: false, status: 403, hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' };
+          if (typeof ack === 'function') ack(errRes);
+          socket.emit('message:error', errRes);
+          return;
         }
 
-        let senderName = msg.senderName || null;
-        if (!senderName) {
-          try {
-            const sender = await repo.getUserSummary(from);
-            senderName = sender?.name || null;
-          } catch {
-            // Kullanıcı adı alınamazsa bildirime varsayılan isim gider
-          }
-        }
+        const saved = await repo.saveMessage({ senderId: from, receiverId: to, content: text });
 
         const payload = {
           id: saved?.id ?? Date.now(),
@@ -87,7 +141,7 @@ module.exports = (io, customRepo = null) => {
         // Alıcıya anlık ilet
         io.to(`user:${to}`).emit('message', payload);
 
-        // Gönderenin diğer açık sekmeleri varsa eşitle (mevcut soket hariç)
+        // Gönderenin diğer açık sekmelerini eşitle (mevcut soket hariç)
         if (to !== from) {
           socket.to(`user:${from}`).emit('message', payload);
         }
@@ -107,21 +161,30 @@ module.exports = (io, customRepo = null) => {
         }
       } catch (err) {
         console.error('❌ Socket mesaj hatası:', err.message);
-        if (typeof ack === 'function') ack({ ok: false, hata: 'Mesaj gönderilemedi' });
-        socket.emit('message:error', { ok: false, hata: 'Mesaj gönderilemedi' });
+        const errRes = { ok: false, hata: 'Mesaj gönderilemedi' };
+        if (typeof ack === 'function') ack(errRes);
+        socket.emit('message:error', errRes);
       }
     });
 
-    // Yazıyor göstergesi: socket.emit('typing', { to, from, isTyping })
-    socket.on('typing', ({ to, from, isTyping } = {}) => {
-      const targetId = Number(to);
-      const senderId = Number(from ?? socket.data.userId);
-      if (!Number.isInteger(targetId) || !Number.isInteger(senderId)) return;
-      io.to(`user:${targetId}`).emit('typing', { from: senderId, isTyping: Boolean(isTyping) });
+    // Yazıyor göstergesi: from her zaman socket.data.userId
+    socket.on('typing', async ({ to, isTyping } = {}) => {
+      try {
+        const from = Number(socket.data.userId);
+        const targetId = Number(to);
+        if (!Number.isInteger(targetId) || targetId <= 0) return;
+
+        const allowed = await repo.canChatWith({ id: from, role: socket.data.userRole }, targetId);
+        if (!allowed) return;
+
+        io.to(`user:${targetId}`).emit('typing', { from, isTyping: Boolean(isTyping) });
+      } catch {
+        // Sessiz geç
+      }
     });
 
     socket.on('disconnect', () => {
-      console.log('❎ Ayrıldı:', socket.id);
+      console.log(`❎ Ayrıldı: user:${authUserId} (${socket.id})`);
     });
   });
 };
