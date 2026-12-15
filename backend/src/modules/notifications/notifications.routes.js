@@ -1,8 +1,8 @@
 // Sorumlu: Emir Ali — /api/notifications
 const router = require('express').Router();
 const { requireAuth } = require('../../shared/middleware/authMiddleware');
-const EventBus = require('../../shared/EventBus');
 const NotificationRepository = require('./notification.repository');
+const { resolveNotificationLink } = require('./notification.observers');
 
 const repo = new NotificationRepository();
 
@@ -10,11 +10,19 @@ function getUserId(req) {
   return Number(req.user?.id ?? req.user?.userId ?? req.user?.sub);
 }
 
+function withLink(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    link: row.link || resolveNotificationLink(row.type),
+  };
+}
+
 router.get('/', (req, res) => {
   res.json({
     modul: 'notifications',
     durum: 'aktif',
-    endpoints: ['GET /me', 'PATCH /:id/read', 'PATCH /read-all', 'POST /test-event'],
+    endpoints: ['GET /me', 'PATCH /:id/read', 'PATCH /read-all'],
   });
 });
 
@@ -28,12 +36,12 @@ router.get('/me', requireAuth, async (req, res, next) => {
     const onlyUnread = req.query.unreadOnly === 'true';
     const limit = Number(req.query.limit) || 50;
 
-    const [notifications, unreadCount] = await Promise.all([
+    const [rows, unreadCount] = await Promise.all([
       repo.findByUser(userId, { limit, onlyUnread }),
       repo.countUnread(userId),
     ]);
 
-    res.json({ notifications, unreadCount });
+    res.json({ notifications: rows.map(withLink), unreadCount });
   } catch (err) {
     next(err);
   }
@@ -65,42 +73,10 @@ router.patch('/:id/read', requireAuth, async (req, res, next) => {
     }
 
     const unreadCount = await repo.countUnread(userId);
-    res.json({ notification: updated, unreadCount });
+    res.json({ notification: withLink(updated), unreadCount });
   } catch (err) {
     next(err);
   }
-});
-
-// POST /api/notifications/test-event — Observer kalıbını canlı test etmek için
-router.post('/test-event', requireAuth, (req, res) => {
-  const userId = getUserId(req);
-  const { event = EventBus.EVENTS.REQUEST_STATUS_CHANGED, payload = {} } = req.body || {};
-
-  if (!Object.values(EventBus.EVENTS).includes(event)) {
-    return res.status(400).json({
-      hata: 'Bilinmeyen olay türü',
-      gecerliOlaylar: Object.values(EventBus.EVENTS),
-    });
-  }
-
-  const defaultPayloads = {
-    [EventBus.EVENTS.REQUEST_CREATED]: { coachId: userId, studentName: 'Mehmet Öğrenci', listingTitle: 'TYT Matematik Koçluğu' },
-    [EventBus.EVENTS.REQUEST_STATUS_CHANGED]: { userId, status: 'APPROVED', listingTitle: 'TYT Matematik Koçluğu' },
-    [EventBus.EVENTS.EXAM_ADDED]: { coachId: userId, studentName: 'Mehmet Öğrenci', examName: 'TYT Deneme 3' },
-    [EventBus.EVENTS.PAYMENT_COMPLETED]: { coachId: userId, amount: 1500, studentName: 'Mehmet Öğrenci' },
-    [EventBus.EVENTS.NEW_MESSAGE]: { to: userId, from: 2, senderName: 'Ayşe Koç', text: 'Merhaba, haftalık programın hazır!' },
-    [EventBus.EVENTS.USER_BANNED]: { userId, isActive: true },
-  };
-
-  const eventPayload = { ...defaultPayloads[event], ...payload };
-  const listenerCount = EventBus.publish(event, eventPayload);
-
-  res.json({
-    mesaj: 'Olay yayınlandı',
-    event,
-    listenerCount,
-    payload: eventPayload,
-  });
 });
 
 module.exports = router;

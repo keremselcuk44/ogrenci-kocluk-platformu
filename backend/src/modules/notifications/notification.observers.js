@@ -19,7 +19,26 @@ function formatStatus(status) {
   return STATUS_LABELS[String(status).toUpperCase()] || String(status);
 }
 
-async function saveAndEmit(io, repo, { userId, type, message, meta = {} }) {
+// Bildirim türüne göre tıklanınca gidilecek uygulama içi sayfa adresi
+function resolveNotificationLink(type, meta = {}) {
+  switch (type) {
+    case 'talep':
+    case 'odeme':
+      return '/requests';
+    case 'deneme':
+      return '/exams';
+    case 'gorev':
+      return '/plan';
+    case 'mesaj':
+      return meta?.from ? `/chat?user=${meta.from}` : '/chat';
+    case 'sistem':
+      return '/profile';
+    default:
+      return '/panel';
+  }
+}
+
+async function saveAndEmit(io, repo, { userId, type, message, link, meta = {} }) {
   if (!userId || !message) return null;
 
   let saved = null;
@@ -29,6 +48,8 @@ async function saveAndEmit(io, repo, { userId, type, message, meta = {} }) {
     console.error(`❌ Bildirim veritabanına kaydedilemedi (${type}):`, err.message);
   }
 
+  const targetLink = link || resolveNotificationLink(type, meta);
+
   const payload = {
     id: saved?.id ?? Date.now(),
     user_id: Number(userId),
@@ -36,6 +57,7 @@ async function saveAndEmit(io, repo, { userId, type, message, meta = {} }) {
     tip: type,
     message,
     mesaj: message,
+    link: targetLink,
     is_read: saved?.is_read ?? false,
     created_at: saved?.created_at ?? new Date().toISOString(),
     meta,
@@ -48,21 +70,21 @@ async function saveAndEmit(io, repo, { userId, type, message, meta = {} }) {
   return payload;
 }
 
-module.exports = (io, customRepo = null) => {
+function registerNotificationObservers(io, customRepo = null) {
   const repo = customRepo || new NotificationRepository();
   const unsubscribers = [];
 
   // 1. Yeni koçluk talebi oluşturuldu -> Koça bildirim
   unsubscribers.push(
     EventBus.subscribe(EVENTS.REQUEST_CREATED, async ({ coachId, studentName, listingTitle } = {}) => {
-      const targetId = coachId;
-      if (!targetId) return;
+      if (!coachId) return;
       const ogrenci = studentName || 'Bir öğrenci';
       const ilan = listingTitle ? `"${listingTitle}" ilanı için ` : '';
       await saveAndEmit(io, repo, {
-        userId: targetId,
+        userId: coachId,
         type: 'talep',
         message: `${ogrenci} ${ilan}yeni koçluk talebi gönderdi.`,
+        link: '/requests',
         meta: { studentName, listingTitle },
       });
     })
@@ -78,6 +100,7 @@ module.exports = (io, customRepo = null) => {
         userId,
         type: 'talep',
         message: `${ilanEki}talebinizin durumu güncellendi: ${durumMetni}`,
+        link: '/requests',
         meta: { status, listingTitle },
       });
     })
@@ -93,12 +116,13 @@ module.exports = (io, customRepo = null) => {
         userId: coachId,
         type: 'deneme',
         message: `${ogrenci} yeni deneme sonucu ekledi${deneme}.`,
+        link: '/exams',
         meta: { studentName, examName },
       });
     })
   );
 
-  // 4. Ödeme tamamlandı -> Koça (ve varsa öğrenciye) bildirim
+  // 4. Ödeme tamamlandı -> Koça ve öğrenciye bildirim
   unsubscribers.push(
     EventBus.subscribe(EVENTS.PAYMENT_COMPLETED, async ({ coachId, studentId, amount, studentName } = {}) => {
       const tutar = amount !== undefined && amount !== null ? ` (${amount} ₺)` : '';
@@ -108,6 +132,7 @@ module.exports = (io, customRepo = null) => {
           userId: coachId,
           type: 'odeme',
           message: `${ogrenci}ödeme tamamlandı${tutar}.`,
+          link: '/requests',
           meta: { amount, studentId },
         });
       }
@@ -116,6 +141,7 @@ module.exports = (io, customRepo = null) => {
           userId: studentId,
           type: 'odeme',
           message: `Ödemeniz başarıyla alındı${tutar}.`,
+          link: '/requests',
           meta: { amount, coachId },
         });
       }
@@ -133,12 +159,33 @@ module.exports = (io, customRepo = null) => {
         userId: to,
         type: 'mesaj',
         message: `${gonderen}: ${preview || 'Yeni bir mesaj gönderdi'}`,
+        link: from ? `/chat?user=${from}` : '/chat',
         meta: { from, senderName },
       });
     })
   );
 
-  // 6. Kullanıcı hesabı yönetici tarafından kısıtlandı / aktifleştirildi
+  // 6. Görev tamamlandı (Kenan'ın TASK_COMPLETED olayı) -> Koça bildirim
+  unsubscribers.push(
+    EventBus.subscribe(
+      EVENTS.TASK_COMPLETED,
+      async ({ coachId, studentName, taskTitle, title, studentId } = {}) => {
+        if (!coachId) return;
+        const ogrenci = studentName || 'Öğrenciniz';
+        const gorevAdi = taskTitle || title;
+        const gorevEki = gorevAdi ? ` ("${gorevAdi}")` : '';
+        await saveAndEmit(io, repo, {
+          userId: coachId,
+          type: 'gorev',
+          message: `${ogrenci} bir çalışma görevini tamamladı${gorevEki}.`,
+          link: '/plan',
+          meta: { studentId, studentName, taskTitle: gorevAdi },
+        });
+      }
+    )
+  );
+
+  // 7. E4: Kullanıcı hesabı engellendiğinde anında çıkış yaptır (force-logout) ve soketi kapat
   unsubscribers.push(
     EventBus.subscribe(EVENTS.USER_BANNED, async ({ userId, isActive } = {}) => {
       if (!userId) return;
@@ -149,12 +196,37 @@ module.exports = (io, customRepo = null) => {
         userId,
         type: 'sistem',
         message,
+        link: '/profile',
         meta: { isActive },
       });
+
+      if (!isActive && io) {
+        const room = `user:${userId}`;
+        io.to(room).emit('force-logout', {
+          reason: 'Hesabınız yönetici tarafından engellendi.',
+        });
+
+        // İstemcinin force-logout olayını alabilmesi için kısa gecikmeyle soketi kapat
+        if (typeof io.in === 'function') {
+          setTimeout(() => {
+            try {
+              const target = io.in(room);
+              if (target && typeof target.disconnectSockets === 'function') {
+                target.disconnectSockets(true);
+              }
+            } catch (err) {
+              console.error('❌ Engellenen kullanıcı soketi kapatılamadı:', err.message);
+            }
+          }, 150);
+        }
+      }
     })
   );
 
   return () => {
     for (const unsub of unsubscribers) unsub();
   };
-};
+}
+
+module.exports = registerNotificationObservers;
+module.exports.resolveNotificationLink = resolveNotificationLink;

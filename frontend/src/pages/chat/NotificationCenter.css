@@ -187,28 +187,12 @@
   margin-top: 6px;
 }
 
-.notif-test-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 14px;
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
-}
-
-.notif-test-btn {
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  color: #334155;
+.notif-toast.clickable {
   cursor: pointer;
 }
 
-.notif-test-btn:hover {
-  border-color: #4a90d9;
-  color: #1e3a5f;
+.notif-toast.clickable:hover {
+  background: #254875;
 }
 
 /* Sağ alt köşede açılan anlık bildirim (Toast) */
