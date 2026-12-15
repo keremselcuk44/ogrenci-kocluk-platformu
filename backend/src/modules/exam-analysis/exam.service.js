@@ -74,16 +74,35 @@ function validate({ type, name, date, results }) {
   return { examType, examName, examDate: date || null, rows };
 }
 
+// Bir koçun "aktif" saydığı talep durumları. canView, bildirim ve öğrenci listesi aynı kuralı kullanır.
+const ACTIVE_STATUSES = ['APPROVED', 'PAID'];
+
 // Öğrencinin aktif koçları (talebi onaylanmış veya ödenmiş ilanların sahipleri)
 async function findActiveCoachIds(studentId) {
   const { rows } = await db.query(
     `SELECT DISTINCT l.coach_id
        FROM requests r
        JOIN listings l ON l.id = r.listing_id
-      WHERE r.student_id = $1 AND r.status IN ('APPROVED', 'PAID')`,
-    [studentId]
+      WHERE r.student_id = $1 AND r.status = ANY($2)`,
+    [studentId, ACTIVE_STATUSES]
   );
   return rows.map((r) => r.coach_id);
+}
+
+// GET /api/exams/students → koçun denemelerini görebileceği aktif öğrenciler (engellenenler hariç)
+// canView ile aynı kural: koç burada listelenmeyen öğrencinin denemesini göremez.
+async function listStudents(user) {
+  if (user.role !== 'coach') throw httpError(403, 'Bu işlem için yetkiniz yok');
+  const { rows } = await db.query(
+    `SELECT DISTINCT u.id, u.name, u.email
+       FROM requests r
+       JOIN listings l ON l.id = r.listing_id
+       JOIN users u ON u.id = r.student_id
+      WHERE l.coach_id = $1 AND r.status = ANY($2) AND u.is_active = TRUE
+      ORDER BY u.name ASC`,
+    [user.id, ACTIVE_STATUSES]
+  );
+  return { ogrenciler: rows };
 }
 
 // Kim kimin denemesini görebilir: öğrenci kendisininkini, koç aktif öğrencisininkini, admin herkesinkini
@@ -212,6 +231,15 @@ async function getExam(user, id) {
   return { deneme: { ...exam, total_net: totalOf(results), results } };
 }
 
+// DELETE /api/exams/:id → yalnızca denemenin sahibi öğrenci siler (ders sonuçları CASCADE ile gider)
+async function deleteExam(user, id) {
+  const examId = parseId(id, 'deneme numarası');
+  // Sahiplik sorgunun içinde: başkasının denemesi için de "bulunamadı" denir, varlığı sızmaz
+  const { rowCount } = await db.query('DELETE FROM exams WHERE id = $1 AND student_id = $2', [examId, user.id]);
+  if (rowCount === 0) throw httpError(404, 'Deneme bulunamadı');
+  return { silindi: examId };
+}
+
 const round2 = (n) => Number(n.toFixed(2));
 const average = (nums) => round2(nums.reduce((a, b) => a + b, 0) / nums.length);
 
@@ -301,4 +329,4 @@ async function getStats(user, query = {}) {
   };
 }
 
-module.exports = { createExam, listExams, getExam, getStats };
+module.exports = { createExam, listExams, getExam, getStats, deleteExam, listStudents };

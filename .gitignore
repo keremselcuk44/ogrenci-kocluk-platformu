@@ -7,3 +7,6 @@ build/
 .vscode/
 .idea/
 coverage/
+
+# Ekip çalışma planları (yerel, depoya girmez)
+calisma-plani/

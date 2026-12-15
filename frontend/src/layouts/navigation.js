@@ -14,6 +14,7 @@ export const NAV_BY_ROLE = {
     { to: '/listings', label: 'İlanlarım', icon: '📢' },
     { to: '/requests', label: 'Gelen Talepler', icon: '📨' },
     { to: '/plan', label: 'Öğrenci Planları', icon: '📅' },
+    { to: '/exams', label: 'Öğrenci Denemeleri', icon: '📊' },
     { to: '/chat', label: 'Mesajlar', icon: '💬' },
   ],
   admin: [

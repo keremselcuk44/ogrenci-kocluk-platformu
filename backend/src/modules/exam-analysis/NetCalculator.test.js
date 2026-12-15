@@ -58,3 +58,15 @@ test('Desteklenmeyen tür hata verir', () => {
   assert.throws(() => new NetCalculator('KPSS'), /Desteklenmeyen sınav türü/);
   assert.deepEqual(NetCalculator.types, ['TYT', 'AYT', 'LGS']);
 });
+
+test('Ders listesi form için [{subject, questions}] biçiminde', () => {
+  const calc = new NetCalculator('TYT');
+  assert.deepEqual(calc.subjectList, [
+    { subject: 'Türkçe', questions: 40 },
+    { subject: 'Sosyal Bilimler', questions: 20 },
+    { subject: 'Matematik', questions: 40 },
+    { subject: 'Fen Bilimleri', questions: 20 },
+  ]);
+  assert.equal(calc.wrongPerCorrect, 4);
+  assert.equal(new NetCalculator('LGS').wrongPerCorrect, 3);
+});
