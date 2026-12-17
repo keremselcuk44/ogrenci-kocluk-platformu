@@ -1,58 +1,73 @@
-// Sorumlu: Recep
+// Sorumlu: Recep — İlanlar
+//   Ziyaretçi / öğrenci → yayındaki tüm ilanlar (GET /listings)
+//   Koç                 → yalnızca kendi ilanları, pasifler dahil (GET /listings/mine)
+//   Yönetici            → pasifler dahil tüm ilanlar (GET /listings/all)
 import { useEffect, useState, useCallback } from 'react';
-import api from '../../api/client';
+import { Link, useNavigate } from 'react-router-dom';
+import api, { errorMessage } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { Button, Card, Input, Modal, Loading } from '../../components';
-
-// Token'ın içinden { id, role } okur (giriş yoksa null)
-function getUser() {
-  try {
-    const token = localStorage.getItem('token');
-    if (!token) return null;
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(payload));
-  } catch {
-    return null;
-  }
-}
+import { ConfirmModal, RequestModal, Toast, formatPrice, useToast } from './shared';
 
 const EMPTY_FORM = { title: '', description: '', subject: '', price: '' };
+const EMPTY_FILTERS = { search: '', subject: '', sort: 'newest', maxPrice: '' };
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'En yeni' },
+  { value: 'price_asc', label: 'Fiyat: düşükten yükseğe' },
+  { value: 'price_desc', label: 'Fiyat: yüksekten düşüğe' },
+];
+
+const shorten = (text, max = 140) =>
+  !text ? 'Açıklama yok.' : text.length > max ? `${text.slice(0, max).trim()}…` : text;
 
 export default function Listings() {
-  const user = getUser();
-  const isCoach = user?.role === 'coach';
-  const isStudent = user?.role === 'student';
+  const { user, hasRole } = useAuth();
+  const navigate = useNavigate();
+  const isCoach = hasRole('coach');
+  const isStudent = hasRole('student');
+  const isAdmin = hasRole('admin');
+
+  const endpoint = isCoach ? '/listings/mine' : isAdmin ? '/listings/all' : '/listings';
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [subjects, setSubjects] = useState([]);
+  const { toast, showToast, hideToast } = useToast();
 
+  // İlan ekle / düzenle penceresi
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Talep gönderme penceresi
+  // Silme onayı, yayın durumu değişimi, talep penceresi
+  const [toDelete, setToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [togglingId, setTogglingId] = useState(null);
   const [reqListing, setReqListing] = useState(null);
-  const [reqNote, setReqNote] = useState('');
-  const [reqError, setReqError] = useState('');
-  const [reqSending, setReqSending] = useState(false);
+
+  const hasFilters =
+    filters.search.trim() !== '' || filters.subject !== '' || filters.maxPrice !== '' || filters.sort !== 'newest';
 
   const load = useCallback(async () => {
     try {
-      const params = {};
-      if (search.trim()) params.search = search.trim();
-      if (maxPrice !== '') params.maxPrice = maxPrice;
-      const { data } = await api.get('/listings', { params });
-      setItems(data);
-    } catch {
-      setMessage('İlanlar yüklenemedi');
+      const params = { sort: filters.sort };
+      if (filters.search.trim()) params.search = filters.search.trim();
+      if (filters.subject) params.subject = filters.subject;
+      if (filters.maxPrice !== '') params.maxPrice = filters.maxPrice;
+      const { data } = await api.get(endpoint, { params });
+      setItems(Array.isArray(data) ? data : []);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err, 'İlanlar yüklenemedi'));
     } finally {
       setLoading(false);
     }
-  }, [search, maxPrice]);
+  }, [endpoint, filters]);
 
   // Yazarken her tuşta istek atmamak için 300 ms bekle
   useEffect(() => {
@@ -60,6 +75,16 @@ export default function Listings() {
     return () => clearTimeout(t);
   }, [load]);
 
+  // Branş filtresi seçenekleri
+  useEffect(() => {
+    api.get('/listings/subjects')
+      .then(({ data }) => setSubjects(Array.isArray(data) ? data : []))
+      .catch(() => setSubjects([]));
+  }, []);
+
+  const changeFilter = (e) => setFilters({ ...filters, [e.target.name]: e.target.value });
+
+  // ---- Koç: ilan ekle / düzenle ----
   const openCreate = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
@@ -79,7 +104,7 @@ export default function Listings() {
     setModalOpen(true);
   };
 
-  const change = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  const changeForm = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
   const save = async () => {
     if (!form.title.trim()) return setFormError('Başlık boş olamaz');
@@ -97,103 +122,130 @@ export default function Listings() {
       if (editingId) await api.put(`/listings/${editingId}`, body);
       else await api.post('/listings', body);
       setModalOpen(false);
-      setMessage(editingId ? 'İlan güncellendi' : 'İlan eklendi');
+      showToast(editingId ? 'İlan güncellendi' : 'İlan eklendi');
       await load();
     } catch (err) {
-      setFormError(err.response?.data?.hata || 'Kaydedilemedi');
+      setFormError(errorMessage(err, 'Kaydedilemedi'));
     } finally {
       setSaving(false);
     }
   };
 
-  const remove = async (l) => {
-    if (!window.confirm(`"${l.title}" ilanı silinsin mi?`)) return;
+  const toggleActive = async (l) => {
+    setTogglingId(l.id);
     try {
-      const { data } = await api.delete(`/listings/${l.id}`);
-      setMessage(data.mesaj);
+      await api.put(`/listings/${l.id}`, { is_active: !l.is_active });
+      showToast(l.is_active ? 'İlan yayından kaldırıldı' : 'İlan yeniden yayında');
       await load();
     } catch (err) {
-      setMessage(err.response?.data?.hata || 'Silinemedi');
-    }
-  };
-
-  const openRequest = (l) => {
-    setReqListing(l);
-    setReqNote('');
-    setReqError('');
-  };
-
-  const sendRequest = async () => {
-    setReqSending(true);
-    setReqError('');
-    try {
-      await api.post('/requests', { listingId: reqListing.id, note: reqNote.trim() });
-      setReqListing(null);
-      setMessage('Talebin koça gönderildi. "Talepler" sayfasından takip edebilirsin.');
-    } catch (err) {
-      setReqError(err.response?.data?.hata || 'Talep gönderilemedi');
+      showToast(errorMessage(err, 'İlan güncellenemedi'), 'error');
     } finally {
-      setReqSending(false);
+      setTogglingId(null);
     }
   };
+
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      const { data } = await api.delete(`/listings/${toDelete.id}`);
+      showToast(data.mesaj || 'İlan silindi');
+      setToDelete(null);
+      await load();
+    } catch (err) {
+      showToast(errorMessage(err, 'Silinemedi'), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const title = isCoach ? '📢 İlanlarım' : isAdmin ? '📢 Tüm İlanlar' : '🔎 Koç İlanları';
 
   return (
     <div>
       <div className="flex-between" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>📢 Koç İlanları</h2>
+        <h2 style={{ margin: 0 }}>{title}</h2>
         {isCoach && <Button variant="accent" onClick={openCreate}>+ İlan ekle</Button>}
       </div>
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+      {/* Filtreler */}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div style={{ flex: 2, minWidth: 200 }}>
-          <Input
-            label="Ara"
-            placeholder="Başlık ya da açıklama..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <Input label="Ara" name="search" placeholder="Başlık ya da açıklama..." value={filters.search} onChange={changeFilter} />
         </div>
-        <div style={{ flex: 1, minWidth: 140 }}>
-          <Input
-            label="En çok fiyat (₺)"
-            type="number"
-            min="0"
-            value={maxPrice}
-            onChange={(e) => setMaxPrice(e.target.value)}
-          />
+        <div style={{ flex: 1, minWidth: 150 }}>
+          <Input label="Branş" as="select" name="subject" value={filters.subject} onChange={changeFilter}>
+            <option value="">Tüm branşlar</option>
+            {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
+          </Input>
+        </div>
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <Input label="Sırala" as="select" name="sort" value={filters.sort} onChange={changeFilter}>
+            {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Input>
+        </div>
+        <div style={{ flex: 1, minWidth: 130 }}>
+          <Input label="En çok fiyat (₺)" type="number" min="0" name="maxPrice" value={filters.maxPrice} onChange={changeFilter} />
         </div>
       </div>
 
-      {message && (
-        <p className="text-muted" onClick={() => setMessage('')} style={{ cursor: 'pointer' }}>
-          {message} ✕
-        </p>
-      )}
+      {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
         <Loading />
       ) : items.length === 0 ? (
-        <p className="text-muted">Aramanıza uygun ilan bulunamadı.</p>
+        <Card>
+          {hasFilters ? (
+            <div className="flex-between">
+              <span className="text-muted">Aramanıza uygun ilan bulunamadı.</span>
+              <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)}>Filtreleri temizle</Button>
+            </div>
+          ) : isCoach ? (
+            <div className="flex-between">
+              <span className="text-muted">Henüz ilanın yok. İlk ilanını ekleyerek öğrencilere ulaş.</span>
+              <Button variant="accent" onClick={openCreate}>+ İlan ekle</Button>
+            </div>
+          ) : (
+            <span className="text-muted">Şu an yayında ilan yok.</span>
+          )}
+        </Card>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
           {items.map((l) => {
-            const mine = isCoach && l.coach_id === user.id;
+            const mine = isCoach && l.coach_id === user?.id;
+            const showStatus = isCoach || isAdmin;
             return (
-              <Card key={l.id} title={l.title} subtitle={l.subject || 'Genel'}>
-                <p>{l.description || 'Açıklama yok.'}</p>
+              <Card
+                key={l.id}
+                title={l.is_active ? <Link to={`/listings/${l.id}`}>{l.title}</Link> : l.title}
+                subtitle={[l.subject || 'Genel', !isCoach && l.coach_name ? `Koç: ${l.coach_name}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+                action={
+                  showStatus && (
+                    <span className={`badge ${l.is_active ? 'badge-success' : 'badge-warning'}`}>
+                      {l.is_active ? 'Yayında' : 'Pasif'}
+                    </span>
+                  )
+                }
+              >
+                <p>{shorten(l.description)}</p>
                 <div className="flex-between">
-                  <b>{Number(l.price).toLocaleString('tr-TR')} ₺</b>
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <b>{formatPrice(l.price)}</b>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {mine && (
                       <>
+                        <Button variant="secondary" loading={togglingId === l.id} onClick={() => toggleActive(l)}>
+                          {l.is_active ? 'Yayından kaldır' : 'Yayına al'}
+                        </Button>
                         <Button variant="secondary" onClick={() => openEdit(l)}>Düzenle</Button>
-                        <Button variant="danger" onClick={() => remove(l)}>Sil</Button>
+                        <Button variant="danger" onClick={() => setToDelete(l)}>Sil</Button>
                       </>
                     )}
                     {isStudent && (
-                      <Button variant="primary" onClick={() => openRequest(l)}>
-                        Talep gönder
-                      </Button>
+                      <Button variant="primary" onClick={() => setReqListing(l)}>Talep gönder</Button>
+                    )}
+                    {!user && (
+                      <Button variant="primary" onClick={() => navigate(`/listings/${l.id}`)}>İncele</Button>
                     )}
                   </div>
                 </div>
@@ -203,6 +255,7 @@ export default function Listings() {
         </div>
       )}
 
+      {/* İlan ekle / düzenle */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -214,42 +267,35 @@ export default function Listings() {
           </>
         }
       >
-        <Input label="Başlık" name="title" value={form.title} onChange={change} />
-        <Input label="Ders" name="subject" placeholder="Matematik, Fen..." value={form.subject} onChange={change} />
-        <Input label="Açıklama" as="textarea" name="description" value={form.description} onChange={change} />
-        <Input label="Fiyat (₺)" name="price" type="number" min="0" value={form.price} onChange={change} />
+        <Input label="Başlık" name="title" maxLength={150} value={form.title} onChange={changeForm} />
+        <Input label="Branş" name="subject" maxLength={50} placeholder="Matematik, Fen..." value={form.subject} onChange={changeForm} />
+        <Input label="Açıklama" as="textarea" name="description" value={form.description} onChange={changeForm} />
+        <Input label="Fiyat (₺)" name="price" type="number" min="0" value={form.price} onChange={changeForm} />
         {formError && <span className="form-error">{formError}</span>}
       </Modal>
 
-      <Modal
-        open={Boolean(reqListing)}
+      {/* Silme onayı */}
+      <ConfirmModal
+        open={Boolean(toDelete)}
+        title="İlanı sil"
+        message={toDelete ? `"${toDelete.title}" ilanı silinsin mi? Talebi olan ilanlar silinmez, pasife alınır.` : ''}
+        confirmText="Sil"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => setToDelete(null)}
+      />
+
+      {/* Öğrenci: talep gönder */}
+      <RequestModal
+        listing={reqListing}
         onClose={() => setReqListing(null)}
-        title="Koçluk talebi gönder"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setReqListing(null)}>Vazgeç</Button>
-            <Button variant="accent" loading={reqSending} onClick={sendRequest} style={{ marginLeft: 8 }}>
-              Talebi gönder
-            </Button>
-          </>
-        }
-      >
-        {reqListing && (
-          <>
-            <p>
-              <b>{reqListing.title}</b> · {Number(reqListing.price).toLocaleString('tr-TR')} ₺
-            </p>
-            <Input
-              label="Koça notun (isteğe bağlı)"
-              as="textarea"
-              placeholder="Hedefin, sınavın, eksik olduğun konular..."
-              value={reqNote}
-              onChange={(e) => setReqNote(e.target.value)}
-            />
-            {reqError && <span className="form-error">{reqError}</span>}
-          </>
-        )}
-      </Modal>
+        onSent={() => {
+          setReqListing(null);
+          showToast('Talebin koça gönderildi. "Taleplerim" sayfasından takip edebilirsin.');
+        }}
+      />
+
+      <Toast toast={toast} onClose={hideToast} />
     </div>
   );
 }
