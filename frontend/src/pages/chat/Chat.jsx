@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api/client';
 import { connectUserSocket, socket } from '../../api/socket';
-import { Button, Loading } from '../../components';
+import { EmptyState, Loading } from '../../components';
 import { ROLE_LABELS, useAuth } from '../../context/AuthContext';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import './Chat.css';
 
 function formatClock(iso) {
@@ -27,6 +28,7 @@ function getInitials(name) {
 }
 
 export default function Chat() {
+  useDocumentTitle('Mesajlar');
   const { user } = useAuth(); // ProtectedRoute sayesinde burada user her zaman dolu
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -309,29 +311,29 @@ export default function Chat() {
       )}
 
       {contacts.length === 0 ? (
-        <div className="card chat-no-contacts">
-          <div style={{ fontSize: 40, marginBottom: 8 }}>💬</div>
+        <div className="card">
           {user.role === 'student' ? (
-            <>
-              <h3>Henüz aktif bir koçun yok</h3>
-              <p>Koçunla eşleştiğinde burada mesajlaşabilirsin.</p>
-              <Button variant="primary" onClick={() => navigate('/listings')}>
-                🔎 Koç Bul
-              </Button>
-            </>
+            <EmptyState
+              icon="💬"
+              title="Henüz aktif bir koçun yok"
+              message="Koçunla eşleştiğinde burada mesajlaşabilirsin."
+              actionLabel="🔎 Koç Bul"
+              onAction={() => navigate('/listings')}
+            />
           ) : user.role === 'coach' ? (
-            <>
-              <h3>Henüz aktif öğrencin yok</h3>
-              <p>Bir öğrencinin talebini onayladığında burada mesajlaşabilirsin.</p>
-              <Button variant="primary" onClick={() => navigate('/requests')}>
-                📨 Gelen Talepler
-              </Button>
-            </>
+            <EmptyState
+              icon="💬"
+              title="Henüz aktif öğrencin yok"
+              message="Bir öğrencinin talebini onayladığında burada mesajlaşabilirsin."
+              actionLabel="📨 Gelen Talepler"
+              onAction={() => navigate('/requests')}
+            />
           ) : (
-            <>
-              <h3>Aktif kullanıcı bulunamadı</h3>
-              <p>Sohbet başlatabileceğin aktif kullanıcı henüz yok.</p>
-            </>
+            <EmptyState
+              icon="💬"
+              title="Aktif kullanıcı bulunamadı"
+              message="Sohbet başlatabileceğin aktif kullanıcı henüz yok."
+            />
           )}
         </div>
       ) : (

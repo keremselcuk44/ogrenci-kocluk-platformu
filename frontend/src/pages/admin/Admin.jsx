@@ -1,8 +1,9 @@
 // Sorumlu: Emir Ali — Yönetici Paneli (İstatistikler, Kullanıcı Yönetimi, İlan Denetimi)
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client';
-import { Button, Input, Modal } from '../../components';
+import { Button, ConfirmDialog, Input, Modal } from '../../components';
 import { ROLE_LABELS, useAuth } from '../../context/AuthContext';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import './Admin.css';
 
 const PAGE_SIZE = 10;
@@ -26,6 +27,7 @@ function formatMoney(value) {
 }
 
 export default function Admin() {
+  useDocumentTitle('Yönetici Paneli');
   const { user: currentUser } = useAuth(); // ProtectedRoute roles=['admin'] sayesinde her zaman dolu
 
   const [tab, setTab] = useState('users');
@@ -499,27 +501,16 @@ export default function Admin() {
         </div>
       )}
 
-      {/* Ortak Onay Modalı (window.confirm yerine) */}
-      <Modal
+      {/* Ortak Onay Penceresi (Kenan'ın ConfirmDialog bileşeni) */}
+      <ConfirmDialog
         open={Boolean(confirmState)}
-        onClose={() => setConfirmState(null)}
         title={confirmState?.title || 'Onay'}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setConfirmState(null)}>
-              Vazgeç
-            </Button>
-            <Button
-              variant={confirmState?.confirmVariant || 'primary'}
-              onClick={handleConfirmProceed}
-            >
-              {confirmState?.confirmLabel || 'Onayla'}
-            </Button>
-          </>
-        }
-      >
-        <p style={{ margin: 0, lineHeight: 1.5 }}>{confirmState?.message}</p>
-      </Modal>
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel || 'Onayla'}
+        variant={confirmState?.confirmVariant || 'danger'}
+        onConfirm={handleConfirmProceed}
+        onCancel={() => setConfirmState(null)}
+      />
 
       {/* Yeni Koç Hesabı Oluşturma Modalı */}
       <Modal

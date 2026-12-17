@@ -1,9 +1,7 @@
 // Sorumlu: Emir Ali — Sohbet Repository (messages tablosu)
 const BaseRepository = require('../../shared/BaseRepository');
 const db = require('../../config/db');
-
-// Aktif koç-öğrenci eşleşmesi kabul edilen talep durumları (exam.service.js ile uyumlu)
-const ACTIVE_PAIR_STATUSES = ['APPROVED', 'PAID'];
+const { ACTIVE_STATUSES: ACTIVE_PAIR_STATUSES } = require('../requests/request.repository');
 
 class ChatRepository extends BaseRepository {
   constructor() {
