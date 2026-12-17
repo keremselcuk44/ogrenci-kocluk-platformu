@@ -185,6 +185,33 @@ export default function Admin() {
     });
   };
 
+  const executeDeleteUser = async (targetUser) => {
+    setBusyId(`del-user-${targetUser.id}`);
+    setFeedbackMsg('');
+    setErrorMsg('');
+    try {
+      await api.delete(`/admin/users/${targetUser.id}`);
+      setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
+      setTotalUsers((prev) => Math.max(0, prev - 1));
+      setFeedbackMsg(`"${targetUser.name}" kullanıcısı kalıcı olarak silindi.`);
+      await loadStatsAndListings();
+    } catch (err) {
+      setErrorMsg(errorMessage(err, 'Kullanıcı silinemedi.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const requestDeleteUser = (targetUser) => {
+    setConfirmState({
+      title: 'Kullanıcıyı Kalıcı Olarak Sil',
+      message: `${targetUser.name} (${targetUser.email}) ve bu hesaba bağlı ilan/talep/mesaj kayıtları kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam etmek istiyor musunuz?`,
+      confirmLabel: 'Kalıcı Olarak Sil',
+      confirmVariant: 'danger',
+      onConfirm: () => executeDeleteUser(targetUser),
+    });
+  };
+
   const executeDeleteListing = async (listing) => {
     setBusyId(`listing-${listing.id}`);
     setFeedbackMsg('');
@@ -399,19 +426,30 @@ export default function Admin() {
                         </td>
                         <td>{formatDate(u.created_at)}</td>
                         <td>
-                          <button
-                            type="button"
-                            className={`admin-action-btn ${u.is_active ? 'danger' : 'success'}`}
-                            disabled={isSelf || busyId === `user-${u.id}`}
-                            onClick={() => requestToggleBan(u)}
-                            title={isSelf ? 'Kendi hesabınızı engelleyemezsiniz' : ''}
-                          >
-                            {busyId === `user-${u.id}`
-                              ? '...'
-                              : u.is_active
-                                ? 'Engelle'
-                                : 'Engeli Kaldır'}
-                          </button>
+                          <div className="admin-row-actions">
+                            <button
+                              type="button"
+                              className={`admin-action-btn ${u.is_active ? 'warning' : 'success'}`}
+                              disabled={isSelf || busyId === `user-${u.id}` || busyId === `del-user-${u.id}`}
+                              onClick={() => requestToggleBan(u)}
+                              title={isSelf ? 'Kendi hesabınızı engelleyemezsiniz' : ''}
+                            >
+                              {busyId === `user-${u.id}`
+                                ? '...'
+                                : u.is_active
+                                  ? 'Engelle'
+                                  : 'Engeli Kaldır'}
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-action-btn danger"
+                              disabled={isSelf || busyId === `del-user-${u.id}` || busyId === `user-${u.id}`}
+                              onClick={() => requestDeleteUser(u)}
+                              title={isSelf ? 'Kendi hesabınızı silemezsiniz' : 'Kullanıcıyı kalıcı olarak sil'}
+                            >
+                              {busyId === `del-user-${u.id}` ? '...' : 'Sil'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

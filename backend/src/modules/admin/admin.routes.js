@@ -34,6 +34,7 @@ router.get('/', (req, res) => {
       'GET /users',
       'PATCH /users/:id/ban',
       'PATCH /users/:id/role',
+      'DELETE /users/:id',
       'POST /coaches',
       'GET /stats',
       'GET /listings',
@@ -128,6 +129,37 @@ router.patch('/users/:id/role', async (req, res, next) => {
     }
 
     res.json({ mesaj: 'Kullanıcı rolü güncellendi', user: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/admin/users/:id — Kullanıcı hesabını kalıcı olarak sil
+router.delete('/users/:id', async (req, res, next) => {
+  try {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ hata: 'Geçersiz kullanıcı kimliği' });
+    }
+
+    const adminId = getUserId(req);
+    if (targetId === adminId) {
+      return res.status(400).json({ hata: 'Yönetici kendi hesabını silemez' });
+    }
+
+    const existing = await repo.findUserById(targetId);
+    if (!existing) {
+      return res.status(404).json({ hata: 'Kullanıcı bulunamadı' });
+    }
+
+    // Açık oturumu varsa önce force-logout tetikle, sonra kaydı sil
+    EventBus.publish(EventBus.EVENTS.USER_BANNED, {
+      userId: targetId,
+      isActive: false,
+    });
+
+    const deleted = await repo.deleteUser(targetId);
+    res.json({ mesaj: 'Kullanıcı kalıcı olarak silindi', deleted });
   } catch (err) {
     next(err);
   }

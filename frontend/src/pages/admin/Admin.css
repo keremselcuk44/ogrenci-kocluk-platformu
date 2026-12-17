@@ -238,6 +238,13 @@
   color: #0369a1;
 }
 
+.admin-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .admin-action-btn {
   padding: 6px 12px;
   border-radius: 6px;
@@ -245,6 +252,15 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.admin-action-btn.warning {
+  background: #d97706;
+  color: #fff;
+}
+
+.admin-action-btn.warning:hover:not(:disabled) {
+  background: #b45309;
 }
 
 .admin-action-btn.danger {

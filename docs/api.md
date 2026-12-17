@@ -127,6 +127,7 @@
 | `GET` | `/api/admin/users` | `admin` | Sayfalamalı ve filtreli kullanıcı listesi (`?role=&isActive=&search=&page=1&limit=10`); `password_hash` dönmez |
 | `PATCH` | `/api/admin/users/:id/ban` | `admin` | Kullanıcıyı engeller/açar; kendi hesabını engelleyemez; engellemede `USER_BANNED` → `force-logout` tetikler |
 | `PATCH` | `/api/admin/users/:id/role` | `admin` | Kullanıcının rolünü değiştirir (`student` / `coach` / `admin`); kendi rolünü değiştiremez |
+| `DELETE` | `/api/admin/users/:id` | `admin` | Kullanıcı hesabını kalıcı olarak siler; kendi hesabını silemez (açık oturuma `force-logout` gönderir) |
 | `POST` | `/api/admin/coaches` | `admin` | Yeni koç hesabı oluşturur (`{ name, email, password }`) |
 | `GET` | `/api/admin/stats` | `admin` | Kullanıcı (son 7 gün dahil), ilan, aktif talep ve toplam ödeme tutarı istatistikleri |
 | `GET` | `/api/admin/listings` | `admin` | Denetim amaçlı tüm ilanlar (koç bilgisi ve branş dahil) |

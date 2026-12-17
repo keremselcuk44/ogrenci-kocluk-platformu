@@ -109,6 +109,16 @@ class AdminRepository {
     return rows[0];
   }
 
+  async deleteUser(id) {
+    const { rows } = await db.query(
+      `DELETE FROM users
+       WHERE id = $1
+       RETURNING id, name, email, role`,
+      [Number(id)]
+    );
+    return rows[0] || null;
+  }
+
   async getStats() {
     const [usersRes, listingsRes, requestsRes, extrasRes] = await Promise.all([
       db.query(`
