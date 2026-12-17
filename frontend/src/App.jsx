@@ -20,6 +20,7 @@ const Register = lazy(() => import('./pages/auth/Register'));
 const Profile = lazy(() => import('./pages/profile/Profile'));
 const Exams = lazy(() => import('./pages/exams/Exams'));
 const Listings = lazy(() => import('./pages/listings/Listings'));
+const ListingDetail = lazy(() => import('./pages/listings/ListingDetail'));
 const Requests = lazy(() => import('./pages/requests/Requests'));
 const Payment = lazy(() => import('./pages/payment/Payment'));
 const StudyPlan = lazy(() => import('./pages/study-plan/StudyPlan'));
@@ -53,6 +54,7 @@ export default function App() {
           {/* Herkese açık, giriş yapana panel düzeninde */}
           <Route element={<AdaptiveLayout />}>
             <Route path="/listings" element={<Listings />} /> {/* Recep */}
+            <Route path="/listings/:id" element={<ListingDetail />} /> {/* Recep */}
           </Route>
 
           {/* Giriş zorunlu sayfalar */}
