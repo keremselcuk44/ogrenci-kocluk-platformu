@@ -301,6 +301,16 @@
   padding: 0 4px;
 }
 
+.chat-read-tick {
+  font-weight: 700;
+  color: #94a3b8;
+  margin-left: 2px;
+}
+
+.chat-read-tick.read {
+  color: #2563eb;
+}
+
 .chat-composer {
   display: flex;
   gap: 10px;

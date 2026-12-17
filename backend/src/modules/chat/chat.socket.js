@@ -167,6 +167,28 @@ module.exports = (io, customRepo = null) => {
       }
     });
 
+    // Okundu bildirimi: alıcı sohbeti açınca gönderene anlık ✓✓ bildirimi gider
+    socket.on('read', async ({ from: senderId } = {}) => {
+      try {
+        const readerId = Number(socket.data.userId);
+        const targetSenderId = Number(senderId);
+        if (!Number.isInteger(targetSenderId) || targetSenderId <= 0) return;
+
+        const allowed = await repo.canChatWith({ id: readerId, role: socket.data.userRole }, targetSenderId);
+        if (!allowed) return;
+
+        const markedCount = await repo.markConversationAsRead(readerId, targetSenderId);
+        if (markedCount > 0) {
+          io.to(`user:${targetSenderId}`).emit('messages:read', {
+            by: readerId,
+            at: new Date().toISOString(),
+          });
+        }
+      } catch {
+        // Sessiz geç
+      }
+    });
+
     // Yazıyor göstergesi: from her zaman socket.data.userId
     socket.on('typing', async ({ to, isTyping } = {}) => {
       try {

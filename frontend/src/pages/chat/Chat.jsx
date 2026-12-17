@@ -95,10 +95,9 @@ export default function Chat() {
           }
         }
       } else {
-        setSelectedContact((prev) => {
-          if (prev && list.some((c) => c.id === prev.id)) return prev;
-          return list[0] || null;
-        });
+        // URL'de ?user= yoksa otomatik sohbet açma (WhatsApp Web tarzı)
+        setSelectedContact(null);
+        setMessages([]);
       }
     } catch (err) {
       setErrorMsg(errorMessage(err, 'Kişi listesi yüklenemedi.'));
@@ -135,6 +134,7 @@ export default function Chat() {
         from: fromId,
         to: toId,
         text,
+        is_read: Boolean(incoming.is_read),
         at,
       };
 
@@ -147,6 +147,11 @@ export default function Chat() {
           if (prev.some((m) => m.id === normalized.id)) return prev;
           return [...prev, normalized];
         });
+
+        // Açık sohbete karşıdan yeni mesaj geldiyse anında okundu bildir
+        if (fromId === selectedContact.id && toId === user.id && socket.connected) {
+          socket.emit('read', { from: selectedContact.id });
+        }
       }
 
       const partnerId = fromId === user.id ? toId : fromId;
@@ -173,6 +178,16 @@ export default function Chat() {
       }
     };
 
+    const onMessagesRead = ({ by }) => {
+      if (selectedContact && Number(by) === selectedContact.id) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            Number(m.from ?? m.sender_id) === user.id ? { ...m, is_read: true } : m
+          )
+        );
+      }
+    };
+
     const onMessageError = (err) => {
       if (err?.hata) setErrorMsg(err.hata);
     };
@@ -182,6 +197,7 @@ export default function Chat() {
     socket.on('connect_error', onConnectError);
     socket.on('message', onMessage);
     socket.on('typing', onTyping);
+    socket.on('messages:read', onMessagesRead);
     socket.on('message:error', onMessageError);
 
     if (socket.connected) setConnected(true);
@@ -192,6 +208,7 @@ export default function Chat() {
       socket.off('connect_error', onConnectError);
       socket.off('message', onMessage);
       socket.off('typing', onTyping);
+      socket.off('messages:read', onMessagesRead);
       socket.off('message:error', onMessageError);
     };
   }, [user?.id, selectedContact]);
@@ -214,7 +231,11 @@ export default function Chat() {
         if (!cancelled) {
           setMessages(Array.isArray(data.messages) ? data.messages : []);
         }
-        await api.patch(`/chat/${selectedContact.id}/read`);
+        if (socket.connected) {
+          socket.emit('read', { from: selectedContact.id });
+        } else {
+          await api.patch(`/chat/${selectedContact.id}/read`);
+        }
         if (!cancelled) {
           setContacts((prev) =>
             prev.map((c) => (c.id === selectedContact.id ? { ...c, unread_count: 0 } : c))
@@ -264,6 +285,7 @@ export default function Chat() {
       from: user.id,
       to: selectedContact.id,
       text,
+      is_read: false,
       at: new Date().toISOString(),
     };
 
@@ -415,7 +437,17 @@ export default function Chat() {
                       return (
                         <div key={msg.id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
                           <div className="chat-bubble">{msg.text ?? msg.content}</div>
-                          <span className="chat-bubble-time">{formatClock(msg.at ?? msg.created_at)}</span>
+                          <span className="chat-bubble-time">
+                            {formatClock(msg.at ?? msg.created_at)}
+                            {isMine && (
+                              <span
+                                className={`chat-read-tick ${msg.is_read ? 'read' : ''}`}
+                                title={msg.is_read ? 'Okundu' : 'İletildi'}
+                              >
+                                {msg.is_read ? ' ✓✓' : ' ✓'}
+                              </span>
+                            )}
+                          </span>
                         </div>
                       );
                     })
