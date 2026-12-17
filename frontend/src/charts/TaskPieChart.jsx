@@ -20,17 +20,20 @@ export default function TaskPieChart({ tasks = [], done, remaining, height = 300
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <PieChart>
+      <PieChart margin={{ top: 8, right: 12, bottom: 8, left: 12 }}>
         <Pie
           data={chartData}
           dataKey="value"
           nameKey="name"
           cx="50%"
           cy="50%"
-          innerRadius={45}
-          outerRadius={72}
-          paddingAngle={3}
-          label={({ name, percent }) => `${name}: %${Math.round(percent * 100)}`}
+          innerRadius={42}
+          outerRadius={68}
+          paddingAngle={doneCount > 0 && remainingCount > 0 ? 3 : 0}
+          label={({ name, value, percent }) =>
+            value > 0 ? `${name}: %${Math.round(percent * 100)}` : ''
+          }
+          labelLine={false}
         >
           {chartData.map((entry, idx) => (
             <Cell key={entry.name} fill={COLORS[idx % COLORS.length]} />

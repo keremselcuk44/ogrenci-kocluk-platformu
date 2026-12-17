@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
 import { homePathFor, useAuth } from '../context/AuthContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 const FEATURES = [
   { icon: '📊', title: 'Deneme Analizi', text: 'TYT, AYT ve LGS denemelerini gir; netlerin otomatik hesaplansın, gelişimini grafiklerle izle.' },
@@ -19,14 +20,23 @@ const STEPS = [
 ];
 
 export default function Landing() {
+  useDocumentTitle('Ana Sayfa');
   const { user } = useAuth();
   const [listings, setListings] = useState([]);
+  const [totalListings, setTotalListings] = useState(null);
 
   useEffect(() => {
     api
       .get('/listings')
-      .then(({ data }) => setListings(Array.isArray(data) ? data.slice(0, 3) : []))
-      .catch(() => setListings([]));
+      .then(({ data }) => {
+        const list = Array.isArray(data) ? data : [];
+        setTotalListings(list.length);
+        setListings(list.slice(0, 3));
+      })
+      .catch(() => {
+        setTotalListings(0);
+        setListings([]);
+      });
   }, []);
 
   return (
@@ -52,10 +62,18 @@ export default function Landing() {
             </div>
           </div>
           <div className="hero-card">
-            <div className="hero-stat"><b>+12,5</b><span>ortalama net artışı*</span></div>
-            <div className="hero-stat"><b>3 sınav</b><span>TYT · AYT · LGS desteği</span></div>
-            <div className="hero-stat"><b>7/24</b><span>koçunla anlık mesaj</span></div>
-            <small>*Demo veridir.</small>
+            <div className="hero-stat">
+              <b>{totalListings !== null && totalListings > 0 ? `${totalListings} ilan` : 'Canlı ilanlar'}</b>
+              <span>aktif koçluk ilanı</span>
+            </div>
+            <div className="hero-stat">
+              <b>3 sınav</b>
+              <span>TYT · AYT · LGS desteği</span>
+            </div>
+            <div className="hero-stat">
+              <b>7/24</b>
+              <span>koçunla anlık mesaj</span>
+            </div>
           </div>
         </div>
       </section>
