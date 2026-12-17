@@ -23,9 +23,11 @@ import StudyPlan from './pages/study-plan/StudyPlan';
 import Chat from './pages/chat/Chat';
 import Admin from './pages/admin/Admin';
 import NotFound from './pages/errors/NotFound';
+import { ToastProvider } from './components';
 
 export default function App() {
   return (
+    <ToastProvider>
     <Routes>
       {/* Herkese açık site */}
       <Route element={<PublicLayout />}>
@@ -73,5 +75,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </ToastProvider>
   );
 }

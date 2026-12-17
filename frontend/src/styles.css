@@ -316,3 +316,95 @@ small, .text-muted {
   h1 { font-size: 1.35rem; }
   h2 { font-size: 1.18rem; }
 }
+
+/* Yeni Ortak Bileşenler (N3: PageHeader, EmptyState, Toast) */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.page-header-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.page-header-desc {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.94rem;
+}
+
+.page-header-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 36px 20px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.empty-state-icon {
+  font-size: 2rem;
+  margin-bottom: 8px;
+}
+
+.empty-state-title {
+  margin: 0 0 6px;
+}
+
+.empty-state-message {
+  margin: 0 auto;
+  max-width: 420px;
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+}
+
+.toast-container {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 2000;
+  max-width: 360px;
+  width: calc(100% - 32px);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 500;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+}
+
+.toast-success { background: var(--color-success); }
+.toast-error { background: var(--color-danger); }
+.toast-info { background: var(--color-primary); }
+
+.toast-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.9rem;
+  opacity: 0.85;
+  padding: 0 2px;
+}
+
+.toast-close:hover { opacity: 1; }
