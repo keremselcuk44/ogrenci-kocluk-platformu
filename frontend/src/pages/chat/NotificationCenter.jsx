@@ -186,8 +186,11 @@ export default function NotificationCenter({ placement = 'header' }) {
       const targetLink = resolveLink(incoming);
       const currentUrl = `${locationRef.current.pathname}${locationRef.current.search}`;
 
-      // Kullanıcı zaten o kişinin sohbet ekranındaysa gelen mesaj için okunmamış rozet/toast gösterme
-      const isViewingSameChat = notifType === 'mesaj' && targetLink === currentUrl;
+      // Kullanıcı şu an görünür sekmede tam o kişinin sohbet ekranındaysa rozet/toast gösterme
+      const isViewingSameChat =
+        document.visibilityState === 'visible' &&
+        notifType === 'mesaj' &&
+        targetLink === currentUrl;
 
       const normalized = {
         id: incoming.id || Date.now(),

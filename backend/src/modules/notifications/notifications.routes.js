@@ -14,7 +14,7 @@ function withLink(row) {
   if (!row) return row;
   return {
     ...row,
-    link: row.link || resolveNotificationLink(row.type),
+    link: row.link || resolveNotificationLink(row.type, { from: row.sender_id }),
   };
 }
 

@@ -148,8 +148,13 @@ export default function Chat() {
           return [...prev, normalized];
         });
 
-        // Açık sohbete karşıdan yeni mesaj geldiyse anında okundu bildir
-        if (fromId === selectedContact.id && toId === user.id && socket.connected) {
+        // Yalnızca sekme gerçekten görünürse (ön plandaysa) anında okundu bildir
+        if (
+          fromId === selectedContact.id &&
+          toId === user.id &&
+          socket.connected &&
+          document.visibilityState === 'visible'
+        ) {
           socket.emit('read', { from: selectedContact.id });
         }
       }
@@ -231,15 +236,17 @@ export default function Chat() {
         if (!cancelled) {
           setMessages(Array.isArray(data.messages) ? data.messages : []);
         }
-        if (socket.connected) {
-          socket.emit('read', { from: selectedContact.id });
-        } else {
-          await api.patch(`/chat/${selectedContact.id}/read`);
-        }
-        if (!cancelled) {
-          setContacts((prev) =>
-            prev.map((c) => (c.id === selectedContact.id ? { ...c, unread_count: 0 } : c))
-          );
+        if (document.visibilityState === 'visible') {
+          if (socket.connected) {
+            socket.emit('read', { from: selectedContact.id });
+          } else {
+            await api.patch(`/chat/${selectedContact.id}/read`);
+          }
+          if (!cancelled) {
+            setContacts((prev) =>
+              prev.map((c) => (c.id === selectedContact.id ? { ...c, unread_count: 0 } : c))
+            );
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -252,8 +259,21 @@ export default function Chat() {
     };
 
     loadHistory();
+
+    // Kullanıcı başka sekmeden bu sohbet sekmesine geri döndüğünde okundu bildir
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && socket.connected) {
+        socket.emit('read', { from: selectedContact.id });
+        setContacts((prev) =>
+          prev.map((c) => (c.id === selectedContact.id ? { ...c, unread_count: 0 } : c))
+        );
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [selectedContact?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 

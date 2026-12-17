@@ -18,12 +18,29 @@ class NotificationRepository extends BaseRepository {
   async findByUser(userId, { limit = 50, onlyUnread = false } = {}) {
     const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
     const params = [Number(userId), safeLimit];
-    const unreadClause = onlyUnread ? 'AND is_read = FALSE' : '';
+    const unreadClause = onlyUnread ? 'AND n.is_read = FALSE' : '';
     const { rows } = await db.query(
-      `SELECT id, user_id, type, message, is_read, created_at
-       FROM notifications
-       WHERE user_id = $1 ${unreadClause}
-       ORDER BY created_at DESC, id DESC
+      `SELECT
+         n.id,
+         n.user_id,
+         n.type,
+         n.message,
+         n.is_read,
+         n.created_at,
+         CASE
+           WHEN n.type = 'mesaj' THEN (
+             SELECT m.sender_id
+             FROM messages m
+             WHERE m.receiver_id = n.user_id
+               AND m.created_at <= n.created_at + INTERVAL '10 seconds'
+             ORDER BY ABS(EXTRACT(EPOCH FROM (m.created_at - n.created_at))) ASC
+             LIMIT 1
+           )
+           ELSE NULL
+         END AS sender_id
+       FROM notifications n
+       WHERE n.user_id = $1 ${unreadClause}
+       ORDER BY n.created_at DESC, n.id DESC
        LIMIT $2`,
       params
     );
