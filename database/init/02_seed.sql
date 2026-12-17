@@ -39,3 +39,34 @@ INSERT INTO exam_results (exam_id, subject, correct, wrong, empty, net) VALUES
 INSERT INTO study_tasks (student_id, coach_id, title, subject, due_date) VALUES
 (3, 2, 'Türev 40 soru',    'Matematik', '2026-12-10'),
 (3, 2, 'Paragraf 50 soru', 'Türkçe',    '2026-12-11');
+
+-- Talepler: her öğrencinin en az bir talebi var, bazıları ödenmiş → koç panelleri dolu görünür.
+-- İlan id'leri: 1-2 Ayşe, 3-4 Can, 5 Elif, 6 Burak, 7 Selin
+-- Ayşe'nin aktif öğrencileri (APPROVED/PAID/COMPLETED): Mehmet, Zeynep, Ali, Emre
+--   (Fatma bekliyor, Deniz iptal → listede görünmez)
+INSERT INTO requests (listing_id, student_id, status, note, created_at, updated_at) VALUES
+(1,  3, 'PAID',      'TYT matematikte 20 netin üstüne çıkmak istiyorum.',  NOW() - INTERVAL '20 days', NOW() - INTERVAL '18 days'), -- 1
+(3,  3, 'PENDING',   'Paragrafta süre yetmiyor, rutin oluşturmak istiyorum.', NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day'),  -- 2
+(1,  8, 'PAID',      'Problemler konusunda çok eksiğim var.',               NOW() - INTERVAL '15 days', NOW() - INTERVAL '14 days'), -- 3
+(2,  9, 'APPROVED',  'AYT fizikte konu takibi istiyorum.',                  NOW() - INTERVAL '3 days',  NOW() - INTERVAL '2 days'),  -- 4
+(2, 10, 'PENDING',   'Kimya ve biyoloji için plan lazım.',                  NOW() - INTERVAL '2 days',  NOW() - INTERVAL '2 days'),  -- 5
+(1, 11, 'COMPLETED', 'Geçen dönem birlikte çalıştık, çok faydalı oldu.',     NOW() - INTERVAL '60 days', NOW() - INTERVAL '30 days'), -- 6
+(1, 12, 'CANCELLED', 'Başka bir koçla devam etmeye karar verdim.',          NOW() - INTERVAL '10 days', NOW() - INTERVAL '9 days'),  -- 7
+(3, 13, 'PAID',      'Türkçe netlerim sabit kaldı.',                        NOW() - INTERVAL '12 days', NOW() - INTERVAL '11 days'), -- 8
+(4, 14, 'APPROVED',  'LGS matematik için haftalık deneme istiyorum.',       NOW() - INTERVAL '4 days',  NOW() - INTERVAL '3 days'),  -- 9
+(5, 15, 'PAID',      'Edebiyat akımlarını karıştırıyorum.',                 NOW() - INTERVAL '9 days',  NOW() - INTERVAL '8 days'),  -- 10
+(6, 16, 'PENDING',   'Geometriye sıfırdan başlamak istiyorum.',             NOW() - INTERVAL '1 day',   NOW() - INTERVAL '1 day'),   -- 11
+(7,  9, 'PAID',      'Sınav kaygısı ve zaman yönetimi.',                    NOW() - INTERVAL '7 days',  NOW() - INTERVAL '6 days'),  -- 12
+(5, 10, 'COMPLETED', 'Paragraf ve şiir bilgisi.',                           NOW() - INTERVAL '45 days', NOW() - INTERVAL '20 days'), -- 13
+(6, 12, 'PAID',      'Üçgenler ve çemberde zorlanıyorum.',                  NOW() - INTERVAL '8 days',  NOW() - INTERVAL '7 days');  -- 14
+
+-- Ödenmiş / tamamlanmış taleplerin demo ödemeleri (tutar = ilan fiyatı)
+INSERT INTO payments (request_id, amount, status, created_at) VALUES
+(1,  1500, 'SUCCESS', NOW() - INTERVAL '18 days'),
+(3,  1500, 'SUCCESS', NOW() - INTERVAL '14 days'),
+(6,  1500, 'SUCCESS', NOW() - INTERVAL '58 days'),
+(8,  1200, 'SUCCESS', NOW() - INTERVAL '11 days'),
+(10, 1600, 'SUCCESS', NOW() - INTERVAL '8 days'),
+(12,  900, 'SUCCESS', NOW() - INTERVAL '6 days'),
+(13, 1600, 'SUCCESS', NOW() - INTERVAL '43 days'),
+(14, 1300, 'SUCCESS', NOW() - INTERVAL '7 days');

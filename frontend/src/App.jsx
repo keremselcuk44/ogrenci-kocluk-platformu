@@ -17,6 +17,7 @@ import Register from './pages/auth/Register';
 import Profile from './pages/profile/Profile';
 import Exams from './pages/exams/Exams';
 import Listings from './pages/listings/Listings';
+import ListingDetail from './pages/listings/ListingDetail';
 import Requests from './pages/requests/Requests';
 import Payment from './pages/payment/Payment';
 import StudyPlan from './pages/study-plan/StudyPlan';
@@ -41,6 +42,7 @@ export default function App() {
       {/* Herkese açık, giriş yapana panel düzeninde */}
       <Route element={<AdaptiveLayout />}>
         <Route path="/listings" element={<Listings />} /> {/* Recep */}
+        <Route path="/listings/:id" element={<ListingDetail />} /> {/* Recep */}
       </Route>
 
       {/* Giriş zorunlu sayfalar */}
