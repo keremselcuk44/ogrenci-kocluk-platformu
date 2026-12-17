@@ -33,7 +33,9 @@ export default function Chat() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const requestedUserId = Number(searchParams.get('user')) || null;
+  const rawUserParam = searchParams.get('user');
+  const hasUserParam = rawUserParam !== null && rawUserParam !== '';
+  const requestedUserId = hasUserParam ? Number(rawUserParam) : null;
 
   const [connected, setConnected] = useState(socket.connected);
   const [contacts, setContacts] = useState([]);
@@ -68,12 +70,18 @@ export default function Chat() {
       const list = Array.isArray(data.contacts) ? data.contacts : [];
       setContacts(list);
 
-      if (requestedUserId) {
+      if (hasUserParam) {
+        if (!Number.isInteger(requestedUserId) || requestedUserId <= 0) {
+          setSelectedContact(null);
+          setMessages([]);
+          setErrorMsg('Geçersiz kullanıcı kimliği.');
+          return;
+        }
         const match = list.find((c) => Number(c.id) === requestedUserId);
         if (match) {
           setSelectedContact(match);
         } else {
-          // Kişi listede değilse doğrudan API'den kontrol et (yetkisizse 403 hatası görünür)
+          // Kişi listede değilse doğrudan API'den kontrol et (yetkisizse 403 hatası görünür, başka sohbet açılmaz)
           try {
             const { data: convData } = await api.get(`/chat/${requestedUserId}`);
             if (convData?.otherUser) {
@@ -81,8 +89,9 @@ export default function Chat() {
               setMessages(Array.isArray(convData.messages) ? convData.messages : []);
             }
           } catch (convErr) {
+            setSelectedContact(null);
+            setMessages([]);
             setErrorMsg(errorMessage(convErr, 'Bu kullanıcıyla sohbet açılamadı.'));
-            setSelectedContact(list[0] || null);
           }
         }
       } else {
@@ -97,11 +106,11 @@ export default function Chat() {
     } finally {
       setLoadingContacts(false);
     }
-  }, [requestedUserId]);
+  }, [hasUserParam, requestedUserId]);
 
   useEffect(() => {
     loadContacts();
-  }, [user?.id, requestedUserId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, rawUserParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Socket.IO bağlantısı (sunucu JWT'den doğrular ve kullanıcıyı kendi odasına alır)
   useEffect(() => {
