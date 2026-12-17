@@ -1,4 +1,6 @@
 // Sorumlu: Kenan — Bileşen Mimarisi (Ortak Form Alanı)
+import { useId } from 'react';
+
 export default function Input({
   label,
   error,
@@ -9,7 +11,17 @@ export default function Input({
   className = '',
   ...rest
 }) {
-  const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
+  const autoId = useId();
+  const inputId = id || autoId;
+  const errorId = error ? `${inputId}-error` : undefined;
+
+  const sharedProps = {
+    id: inputId,
+    className: `form-input ${className}`.trim(),
+    'aria-invalid': Boolean(error),
+    'aria-describedby': errorId,
+    ...rest,
+  };
 
   return (
     <div className="form-group">
@@ -20,16 +32,18 @@ export default function Input({
       )}
 
       {as === 'textarea' ? (
-        <textarea id={inputId} className={`form-input ${className}`.trim()} rows={3} {...rest} />
+        <textarea rows={3} {...sharedProps} />
       ) : as === 'select' ? (
-        <select id={inputId} className={`form-input ${className}`.trim()} {...rest}>
-          {children}
-        </select>
+        <select {...sharedProps}>{children}</select>
       ) : (
-        <input id={inputId} type={type} className={`form-input ${className}`.trim()} {...rest} />
+        <input type={type} {...sharedProps} />
       )}
 
-      {error && <span className="form-error">{error}</span>}
+      {error && (
+        <span id={errorId} className="form-error" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
