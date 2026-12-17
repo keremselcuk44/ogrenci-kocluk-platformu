@@ -61,6 +61,17 @@ class NotificationRepository extends BaseRepository {
     );
     return rows.length;
   }
+
+  async markByTypeAsRead(userId, type) {
+    const { rows } = await db.query(
+      `UPDATE notifications
+       SET is_read = TRUE
+       WHERE user_id = $1 AND type = $2 AND is_read = FALSE
+       RETURNING id`,
+      [Number(userId), String(type)]
+    );
+    return rows.length;
+  }
 }
 
 module.exports = NotificationRepository;

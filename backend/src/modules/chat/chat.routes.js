@@ -3,8 +3,10 @@ const router = require('express').Router();
 const { requireAuth } = require('../../shared/middleware/authMiddleware');
 const EventBus = require('../../shared/EventBus');
 const ChatRepository = require('./chat.repository');
+const NotificationRepository = require('../notifications/notification.repository');
 
 const repo = new ChatRepository();
+const notifRepo = new NotificationRepository();
 
 function getUserId(req) {
   return Number(req.user?.id ?? req.user?.userId ?? req.user?.sub);
@@ -133,6 +135,7 @@ router.patch('/:otherUserId/read', requireAuth, async (req, res, next) => {
     }
 
     const markedCount = await repo.markConversationAsRead(userId, otherUserId);
+    await notifRepo.markByTypeAsRead(userId, 'mesaj');
     res.json({ mesaj: 'Mesajlar okundu işaretlendi', markedCount });
   } catch (err) {
     next(err);

@@ -1,6 +1,6 @@
 // Sorumlu: Emir Ali — Bildirim Zili (🔔) + Okunmamış Sayısı + Anlık Toast + Sayfa Yönlendirme
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { connectUserSocket, socket } from '../../api/socket';
 import { useAuth } from '../../context/AuthContext';
@@ -75,6 +75,9 @@ export function NotificationToast({ toasts, onDismiss, onSelect }) {
 export default function NotificationCenter({ placement = 'header' }) {
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
 
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -131,12 +134,19 @@ export default function NotificationCenter({ placement = 'header' }) {
     connectUserSocket();
 
     const handleNotification = (incoming) => {
+      const notifType = incoming.type || incoming.tip || 'genel';
+      const targetLink = resolveLink(incoming);
+      const currentUrl = `${locationRef.current.pathname}${locationRef.current.search}`;
+
+      // Kullanıcı zaten o kişinin sohbet ekranındaysa gelen mesaj için okunmamış rozet/toast gösterme
+      const isViewingSameChat = notifType === 'mesaj' && targetLink === currentUrl;
+
       const normalized = {
         id: incoming.id || Date.now(),
-        type: incoming.type || incoming.tip || 'genel',
+        type: notifType,
         message: incoming.message || incoming.mesaj || '',
-        link: resolveLink(incoming),
-        is_read: false,
+        link: targetLink,
+        is_read: isViewingSameChat,
         created_at: incoming.created_at || new Date().toISOString(),
       };
 
@@ -144,13 +154,29 @@ export default function NotificationCenter({ placement = 'header' }) {
         if (prev.some((n) => n.id === normalized.id)) return prev;
         return [normalized, ...prev].slice(0, 50);
       });
-      setUnreadCount((prev) => prev + 1);
-      pushToast(normalized);
+
+      if (!isViewingSameChat) {
+        setUnreadCount((prev) => prev + 1);
+        pushToast(normalized);
+      }
+    };
+
+    const handleSync = ({ type, unreadCount: serverUnread } = {}) => {
+      if (type) {
+        setNotifications((prev) =>
+          prev.map((item) => (item.type === type ? { ...item, is_read: true } : item))
+        );
+      }
+      if (typeof serverUnread === 'number') {
+        setUnreadCount(serverUnread);
+      }
     };
 
     socket.on('notification', handleNotification);
+    socket.on('notifications:sync', handleSync);
     return () => {
       socket.off('notification', handleNotification);
+      socket.off('notifications:sync', handleSync);
     };
   }, [isAuthenticated, user?.id, pushToast]);
 

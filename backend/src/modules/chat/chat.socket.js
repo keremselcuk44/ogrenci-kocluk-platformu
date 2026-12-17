@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../../config/db');
 const EventBus = require('../../shared/EventBus');
 const ChatRepository = require('./chat.repository');
+const NotificationRepository = require('../notifications/notification.repository');
 
 const { EVENTS } = EventBus;
 
@@ -20,6 +21,7 @@ function extractToken(socket) {
 
 module.exports = (io, customRepo = null) => {
   const repo = customRepo || new ChatRepository();
+  const notifRepo = new NotificationRepository();
 
   // E1: Socket.IO kimlik doğrulama ara katmanı (JWT + DB is_active kontrolü)
   if (typeof io.use === 'function') {
@@ -167,7 +169,7 @@ module.exports = (io, customRepo = null) => {
       }
     });
 
-    // Okundu bildirimi: alıcı sohbeti açınca gönderene anlık ✓✓ bildirimi gider
+    // Okundu bildirimi: alıcı sohbeti açınca gönderene anlık ✓✓, alıcıya güncel bildirim sayacı gider
     socket.on('read', async ({ from: senderId } = {}) => {
       try {
         const readerId = Number(socket.data.userId);
@@ -184,6 +186,14 @@ module.exports = (io, customRepo = null) => {
             at: new Date().toISOString(),
           });
         }
+
+        // Mesajlar okunduğunda notifications tablosundaki 'mesaj' bildirimlerini de okundu yap
+        await notifRepo.markByTypeAsRead(readerId, 'mesaj');
+        const unreadCount = await notifRepo.countUnread(readerId);
+        io.to(`user:${readerId}`).emit('notifications:sync', {
+          type: 'mesaj',
+          unreadCount,
+        });
       } catch {
         // Sessiz geç
       }
