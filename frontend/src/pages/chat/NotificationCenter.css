@@ -80,16 +80,15 @@
 }
 
 .notif-dropdown {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  position: fixed;
   width: 360px;
-  max-width: 90vw;
+  max-width: calc(100vw - 24px);
   background: #fff;
+  color: #222;
   border: 1px solid #dbe4f0;
   border-radius: 12px;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.15);
-  z-index: 1000;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  z-index: 1050;
   overflow: hidden;
 }
 

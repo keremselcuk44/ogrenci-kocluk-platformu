@@ -1,5 +1,6 @@
 // Sorumlu: Emir Ali — Bildirim Zili (🔔) + Okunmamış Sayısı + Anlık Toast + Sayfa Yönlendirme
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { connectUserSocket, socket } from '../../api/socket';
@@ -80,11 +81,58 @@ export default function NotificationCenter({ placement = 'header' }) {
   locationRef.current = location;
 
   const [open, setOpen] = useState(false);
+  const [dropdownStyle, setDropdownStyle] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [toasts, setToasts] = useState([]);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
+  const portalRef = useRef(null);
+
+  const computeDropdownPosition = useCallback(() => {
+    const triggerEl = dropdownRef.current;
+    if (!triggerEl) return;
+    const rect = triggerEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    if (vw <= 780) {
+      setDropdownStyle({
+        position: 'fixed',
+        left: 12,
+        right: 12,
+        bottom: 16,
+        top: 'auto',
+        width: 'auto',
+        maxWidth: 'calc(100vw - 24px)',
+      });
+      return;
+    }
+
+    if (placement === 'sidebar') {
+      const panelWidth = 360;
+      const left = Math.min(rect.right + 12, Math.max(12, vw - panelWidth - 12));
+      const bottom = Math.max(12, vh - rect.bottom);
+      setDropdownStyle({
+        position: 'fixed',
+        left,
+        bottom,
+        top: 'auto',
+        right: 'auto',
+        width: panelWidth,
+      });
+      return;
+    }
+
+    setDropdownStyle({
+      position: 'fixed',
+      top: rect.bottom + 8,
+      right: Math.max(12, vw - rect.right),
+      left: 'auto',
+      bottom: 'auto',
+      width: 360,
+    });
+  }, [placement]);
 
   const dismissToast = useCallback((toastId) => {
     setToasts((prev) => prev.filter((t) => t.toastId !== toastId));
@@ -181,14 +229,31 @@ export default function NotificationCenter({ placement = 'header' }) {
   }, [isAuthenticated, user?.id, pushToast]);
 
   useEffect(() => {
+    if (!open) return undefined;
+    computeDropdownPosition();
+
     const handleOutsideClick = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+      const inTrigger = dropdownRef.current && dropdownRef.current.contains(e.target);
+      const inPortal = portalRef.current && portalRef.current.contains(e.target);
+      if (!inTrigger && !inPortal) {
         setOpen(false);
       }
     };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+    window.addEventListener('resize', computeDropdownPosition);
+    window.addEventListener('scroll', computeDropdownPosition, true);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('resize', computeDropdownPosition);
+      window.removeEventListener('scroll', computeDropdownPosition, true);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [open, computeDropdownPosition]);
 
   const markReadById = useCallback(async (id) => {
     setNotifications((prev) =>
@@ -242,6 +307,49 @@ export default function NotificationCenter({ placement = 'header' }) {
 
   if (!isAuthenticated) return null;
 
+  const dropdownContent =
+    open && dropdownStyle ? (
+      <div className="notif-dropdown notif-dropdown-portal" ref={portalRef} style={dropdownStyle}>
+        <div className="notif-dropdown-header">
+          <h4>Bildirimler ({unreadCount} okunmamış)</h4>
+          {unreadCount > 0 && (
+            <button type="button" className="notif-mark-all-btn" onClick={handleMarkAllRead}>
+              Tümünü okundu yap
+            </button>
+          )}
+        </div>
+
+        <div className="notif-list">
+          {loading && notifications.length === 0 ? (
+            <div className="notif-empty">Bildirimler yükleniyor...</div>
+          ) : notifications.length === 0 ? (
+            <div className="notif-empty">Henüz bildiriminiz bulunmuyor.</div>
+          ) : (
+            notifications.map((notif) => {
+              const meta = TYPE_META[notif.type] || TYPE_META.genel;
+              return (
+                <div
+                  key={notif.id}
+                  className={`notif-item ${notif.is_read ? '' : 'unread'}`}
+                  onClick={() => handleNotificationClick(notif)}
+                >
+                  <span className="notif-item-icon">{meta.icon}</span>
+                  <div className="notif-item-body">
+                    <div className="notif-item-msg">{notif.message}</div>
+                    <div className="notif-item-meta">
+                      <span>{meta.label}</span>
+                      <span>{formatTime(notif.created_at)}</span>
+                    </div>
+                  </div>
+                  {!notif.is_read && <span className="notif-unread-dot" />}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    ) : null;
+
   return (
     <>
       <div className={`notif-wrapper ${placement}`} ref={dropdownRef}>
@@ -249,8 +357,14 @@ export default function NotificationCenter({ placement = 'header' }) {
           type="button"
           className="notif-bell-btn"
           onClick={() => {
-            setOpen((prev) => !prev);
-            if (!open) fetchNotifications();
+            setOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                computeDropdownPosition();
+                fetchNotifications();
+              }
+              return next;
+            });
           }}
           aria-label="Bildirimleri aç"
         >
@@ -260,51 +374,13 @@ export default function NotificationCenter({ placement = 'header' }) {
           </span>
           {unreadCount > 0 && <span className="notif-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
         </button>
-
-        {open && (
-          <div className="notif-dropdown">
-            <div className="notif-dropdown-header">
-              <h4>Bildirimler ({unreadCount} okunmamış)</h4>
-              {unreadCount > 0 && (
-                <button type="button" className="notif-mark-all-btn" onClick={handleMarkAllRead}>
-                  Tümünü okundu yap
-                </button>
-              )}
-            </div>
-
-            <div className="notif-list">
-              {loading && notifications.length === 0 ? (
-                <div className="notif-empty">Bildirimler yükleniyor...</div>
-              ) : notifications.length === 0 ? (
-                <div className="notif-empty">Henüz bildiriminiz bulunmuyor.</div>
-              ) : (
-                notifications.map((notif) => {
-                  const meta = TYPE_META[notif.type] || TYPE_META.genel;
-                  return (
-                    <div
-                      key={notif.id}
-                      className={`notif-item ${notif.is_read ? '' : 'unread'}`}
-                      onClick={() => handleNotificationClick(notif)}
-                    >
-                      <span className="notif-item-icon">{meta.icon}</span>
-                      <div className="notif-item-body">
-                        <div className="notif-item-msg">{notif.message}</div>
-                        <div className="notif-item-meta">
-                          <span>{meta.label}</span>
-                          <span>{formatTime(notif.created_at)}</span>
-                        </div>
-                      </div>
-                      {!notif.is_read && <span className="notif-unread-dot" />}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
-      <NotificationToast toasts={toasts} onDismiss={dismissToast} onSelect={handleToastSelect} />
+      {dropdownContent && createPortal(dropdownContent, document.body)}
+      {createPortal(
+        <NotificationToast toasts={toasts} onDismiss={dismissToast} onSelect={handleToastSelect} />,
+        document.body
+      )}
     </>
   );
 }
