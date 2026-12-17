@@ -5,7 +5,8 @@
 //   AdaptiveLayout→ herkese açık ama giriş yapan kullanıcı panel düzeninde görür (ilanlar)
 //   ProtectedRoute→ giriş zorunlu; roles verilirse yalnızca o roller
 // Yeni sayfa: buraya route + layouts/navigation.js içine menü satırı ekleyin.
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useDocumentTitle, getTitleForPath } from './hooks/useDocumentTitle';
 import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute';
 import PublicLayout from './layouts/PublicLayout';
 import AppLayout, { AdaptiveLayout } from './layouts/AppLayout';
@@ -25,9 +26,16 @@ import Admin from './pages/admin/Admin';
 import NotFound from './pages/errors/NotFound';
 import { ToastProvider } from './components';
 
+function RouteTitleSync() {
+  const { pathname } = useLocation();
+  useDocumentTitle(getTitleForPath(pathname));
+  return null;
+}
+
 export default function App() {
   return (
     <ToastProvider>
+    <RouteTitleSync />
     <Routes>
       {/* Herkese açık site */}
       <Route element={<PublicLayout />}>
