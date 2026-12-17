@@ -46,16 +46,18 @@ router.get('/:otherUserId', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Geçersiz kullanıcı kimliği' });
     }
 
-    const otherUser = await repo.getUserSummary(otherUserId);
-    if (!otherUser) {
-      return res.status(404).json({ hata: 'Kullanıcı bulunamadı' });
-    }
-
+    // Kullanıcı varlığı sızıntısını (user enumeration) önlemek için
+    // admin dışındaki rollerde önce eşleşme yetkisi kontrol edilir: 10 da 99 da aynı 403 döner.
     const allowed = await repo.canChatWith({ id: userId, role: req.user.role }, otherUserId);
     if (!allowed) {
+      if (req.user.role === 'admin') {
+        const target = await repo.getUserSummary(otherUserId);
+        if (!target) return res.status(404).json({ hata: 'Kullanıcı bulunamadı' });
+      }
       return res.status(403).json({ hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' });
     }
 
+    const otherUser = await repo.getUserSummary(otherUserId);
     const limit = Number(req.query.limit) || 100;
     const offset = Number(req.query.offset) || 0;
     const messages = await repo.getConversation(userId, otherUserId, { limit, offset });
@@ -80,13 +82,12 @@ router.post('/:otherUserId', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Mesaj içeriği boş olamaz' });
     }
 
-    const otherUser = await repo.getUserSummary(otherUserId);
-    if (!otherUser) {
-      return res.status(404).json({ hata: 'Alıcı kullanıcı bulunamadı' });
-    }
-
     const allowed = await repo.canChatWith({ id: userId, role: req.user.role }, otherUserId);
     if (!allowed) {
+      if (req.user.role === 'admin') {
+        const target = await repo.getUserSummary(otherUserId);
+        if (!target) return res.status(404).json({ hata: 'Alıcı kullanıcı bulunamadı' });
+      }
       return res.status(403).json({ hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' });
     }
 
