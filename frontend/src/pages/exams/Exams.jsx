@@ -1,13 +1,13 @@
 // Sorumlu: Kerem (veri + form) + Kenan (grafik)
 // Veri: GET /api/exams, GET /api/exams/:id, GET /api/exams/stats
 // Öğrenci: kendi denemeleri, ekleme (ExamFormModal → POST /api/exams) ve silme (DELETE /api/exams/:id)
-// Koç: GET /api/exams/students ile aktif öğrencilerinden birini seçer, denemelerini yalnızca görüntüler
+// Koç: GET /api/requests/my-students (Recep) ile aktif öğrencilerinden birini seçer, denemelerini yalnızca görüntüler
 //      (backend de aynı kuralı uygular: koç yalnızca aktif öğrencisinin denemelerini görür)
 // Sayfaya kimin girebileceğini App.jsx (ProtectedRoute) belirler; burada giriş kontrolü yok.
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { Button, Card, Input, Loading, Modal } from '../../components';
+import { Button, Card, ConfirmDialog, EmptyState, Input, Loading, Modal, PageHeader, useToast } from '../../components';
 import { NetLineChart, SubjectBarChart } from '../../charts';
 import ExamFormModal from './ExamFormModal';
 import './exams.css';
@@ -19,6 +19,7 @@ export default function Exams() {
   const { hasRole } = useAuth();
   const isStudent = hasRole('student'); // ekleme / silme yalnızca öğrencide
   const isCoach = hasRole('coach');
+  const toast = useToast();
 
   // Koç: aktif öğrenci listesi ve seçili öğrenci
   const [students, setStudents] = useState([]);
@@ -30,8 +31,7 @@ export default function Exams() {
   const [detail, setDetail] = useState(null);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [error, setError] = useState(''); // sayfa verisi yüklenemezse kalıcı uyarı; işlem sonuçları Toast ile
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0); // artınca istatistikler yeniden çekilir
@@ -43,9 +43,9 @@ export default function Exams() {
   useEffect(() => {
     if (!isCoach) return;
     api
-      .get('/exams/students')
+      .get('/requests/my-students')
       .then(({ data }) => {
-        const list = data.ogrenciler || [];
+        const list = Array.isArray(data) ? data : [];
         setStudents(list);
         setStudentId(list[0] ? String(list[0].id) : '');
         if (!list.length) setLoading(false);
@@ -95,19 +95,12 @@ export default function Exams() {
       .catch(() => setStats(null));
   }, [ready, isCoach, studentId, type, refreshKey]);
 
-  // Başarı mesajı birkaç saniye sonra kaybolsun
-  useEffect(() => {
-    if (!success) return;
-    const t = setTimeout(() => setSuccess(''), 4000);
-    return () => clearTimeout(t);
-  }, [success]);
-
   const handleSaved = async (deneme) => {
     setFormOpen(false);
     setError('');
     await loadExams(deneme.exam_type);
     setRefreshKey((k) => k + 1);
-    setSuccess(`"${examTitle(deneme)}" kaydedildi · Toplam net: ${deneme.total_net}`);
+    toast.success(`"${examTitle(deneme)}" kaydedildi · Toplam net: ${deneme.total_net}`);
   };
 
   const openDetail = async (id) => {
@@ -115,7 +108,7 @@ export default function Exams() {
       const { data } = await api.get(`/exams/${id}`);
       setDetail(data.deneme);
     } catch (err) {
-      setError(errorMessage(err, 'Deneme detayı alınamadı'));
+      toast.error(errorMessage(err, 'Deneme detayı alınamadı'));
     }
   };
 
@@ -123,13 +116,13 @@ export default function Exams() {
     setDeleting(true);
     try {
       await api.delete(`/exams/${toDelete.id}`);
-      setSuccess(`"${examTitle(toDelete)}" silindi`);
+      toast.success(`"${examTitle(toDelete)}" silindi`);
       setToDelete(null);
       setDetail(null);
       await loadExams();
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(errorMessage(err, 'Deneme silinemedi'));
+      toast.error(errorMessage(err, 'Deneme silinemedi'));
       setToDelete(null);
     } finally {
       setDeleting(false);
@@ -141,22 +134,30 @@ export default function Exams() {
   const filtered = exams.filter((e) => e.exam_type === type);
   const fallbackLineData = [...filtered].reverse().map((e) => ({ ad: examTitle(e), net: e.total_net, tarih: e.exam_date }));
 
-  const header = (
-    <div className="flex-between" style={{ marginBottom: 16 }}>
-      <h2 style={{ margin: 0 }}>{isCoach ? '📊 Öğrenci Denemeleri' : '📊 Denemelerim'}</h2>
-      {isStudent && <Button onClick={() => setFormOpen(true)}>+ Deneme Ekle</Button>}
-      {isCoach && students.length > 0 && (
-        <div className="exam-student-picker">
-          <Input label="Öğrenci" id="exam-student" as="select" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Input>
-        </div>
-      )}
+  const studentPicker = isCoach && students.length > 0 && (
+    <div className="exam-student-picker">
+      <Input label="Öğrenci" id="exam-student" as="select" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+        {students.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </Input>
     </div>
+  );
+
+  const header = isCoach ? (
+    <PageHeader
+      title="📊 Öğrenci Denemeleri"
+      description="Aktif öğrencilerinin deneme sonuçlarını ve gelişimini takip et."
+      action={studentPicker}
+    />
+  ) : (
+    <PageHeader
+      title="📊 Denemelerim"
+      description="Denemelerini ekle; netlerin otomatik hesaplansın, gelişimini grafikte gör."
+      action={<Button onClick={() => setFormOpen(true)}>+ Deneme Ekle</Button>}
+    />
   );
 
   let body;
@@ -165,31 +166,31 @@ export default function Exams() {
   } else if (isCoach && students.length === 0) {
     body = (
       <Card>
-        <div className="exam-empty">
-          <div className="exam-empty-icon">👥</div>
-          <h3>Henüz aktif öğrencin yok</h3>
-          <p className="text-muted">Bir öğrencinin talebini onayladığında denemelerini buradan takip edebilirsin.</p>
-        </div>
+        <EmptyState
+          icon="👥"
+          title="Henüz aktif öğrencin yok"
+          message="Bir öğrencinin talebini onayladığında denemelerini buradan takip edebilirsin."
+        />
       </Card>
     );
   } else if (exams.length === 0) {
     body = (
       <Card>
-        <div className="exam-empty">
-          <div className="exam-empty-icon">📝</div>
-          {isStudent ? (
-            <>
-              <h3>Henüz deneme eklemedin</h3>
-              <p className="text-muted">İlk denemeni ekle; netlerin otomatik hesaplansın, gelişimini grafikte gör.</p>
-              <Button onClick={() => setFormOpen(true)}>+ Deneme Ekle</Button>
-            </>
-          ) : (
-            <>
-              <h3>{selectedStudent?.name || 'Bu öğrenci'} henüz deneme eklemedi</h3>
-              <p className="text-muted">Öğrencin deneme ekledikçe sonuçlar burada görünecek.</p>
-            </>
-          )}
-        </div>
+        {isStudent ? (
+          <EmptyState
+            icon="📝"
+            title="Henüz deneme eklemedin"
+            message="İlk denemeni ekle; netlerin otomatik hesaplansın, gelişimini grafikte gör."
+            actionLabel="+ Deneme Ekle"
+            onAction={() => setFormOpen(true)}
+          />
+        ) : (
+          <EmptyState
+            icon="📝"
+            title={`${selectedStudent?.name || 'Bu öğrenci'} henüz deneme eklemedi`}
+            message="Öğrencin deneme ekledikçe sonuçlar burada görünecek."
+          />
+        )}
       </Card>
     );
   } else {
@@ -317,7 +318,6 @@ export default function Exams() {
   return (
     <div>
       {header}
-      {success && <div className="alert alert-success">{success}</div>}
       {error && <div className="alert alert-error">{error}</div>}
       {body}
 
@@ -370,28 +370,21 @@ export default function Exams() {
         )}
       </Modal>
 
-      {/* Silme onayı — Kenan'ın ConfirmDialog bileşeni gelince onunla değiştirilecek */}
-      <Modal
+      <ConfirmDialog
         open={Boolean(toDelete)}
-        onClose={deleting ? undefined : () => setToDelete(null)}
         title="Denemeyi sil"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setToDelete(null)} disabled={deleting}>
-              Vazgeç
-            </Button>
-            <Button variant="danger" onClick={confirmDelete} loading={deleting}>
-              Sil
-            </Button>
-          </>
+        message={
+          toDelete && (
+            <>
+              <b>{examTitle(toDelete)}</b> ({toDelete.exam_date}) silinsin mi? Ders sonuçları da silinir, bu işlem geri alınamaz.
+            </>
+          )
         }
-      >
-        {toDelete && (
-          <p style={{ margin: 0 }}>
-            <b>{examTitle(toDelete)}</b> ({toDelete.exam_date}) silinsin mi? Ders sonuçları da silinir, bu işlem geri alınamaz.
-          </p>
-        )}
-      </Modal>
+        confirmLabel="Sil"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setToDelete(null)}
+      />
 
       {isStudent && <ExamFormModal open={formOpen} onClose={() => setFormOpen(false)} onSaved={handleSaved} />}
     </div>

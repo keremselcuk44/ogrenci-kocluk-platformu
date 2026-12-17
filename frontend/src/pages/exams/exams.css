@@ -42,12 +42,6 @@
 .exam-row { cursor: pointer; transition: background var(--transition); }
 .exam-row:hover, .exam-row:focus-visible { background: var(--color-accent-soft); outline: none; }
 
-/* Boş durum */
-.exam-empty { text-align: center; padding: 28px 12px; }
-.exam-empty-icon { font-size: 2.4rem; }
-.exam-empty h3 { margin: 8px 0 4px; }
-.exam-empty p { margin: 0 0 16px; }
-
 /* Koç: öğrenci seçici */
 .exam-student-picker { min-width: 220px; }
 .exam-student-picker .form-group { margin-bottom: 0; }

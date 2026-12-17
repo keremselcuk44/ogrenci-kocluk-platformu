@@ -26,6 +26,7 @@
 //   router.post('/', requireAuth, requireRole('coach'), handler);   // req.user = { id, role }
 const router = require('express').Router();
 const { requireAuth } = require('../../shared/middleware/authMiddleware');
+const { loginLimiter } = require('../../shared/middleware/rateLimit');
 const authService = require('./auth.service');
 
 router.get('/', (req, res) => res.json({ modul: 'auth', durum: 'çalışıyor' }));
@@ -34,7 +35,8 @@ router.post('/register', async (req, res, next) => {
   try { res.status(201).json(await authService.register(req.body)); } catch (err) { next(err); }
 });
 
-router.post('/login', async (req, res, next) => {
+// Aynı IP'den 15 dakikada 10 hatalı denemeden sonra 429 "Çok fazla deneme" (rateLimit.js)
+router.post('/login', loginLimiter, async (req, res, next) => {
   try { res.json(await authService.login(req.body)); } catch (err) { next(err); }
 });
 
