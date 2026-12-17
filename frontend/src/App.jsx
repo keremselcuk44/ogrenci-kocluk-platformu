@@ -57,7 +57,7 @@ export default function App() {
             <Route path="/listings/:id" element={<ListingDetail />} /> {/* Recep */}
           </Route>
 
-          {/* Giriş zorunlu sayfalar */}
+{/* Giriş zorunlu sayfalar */}
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route path="/profile" element={<Profile />} /> {/* Kerem */}
@@ -67,10 +67,10 @@ export default function App() {
                 <Route path="/panel" element={<Home />} />          {/* Kenan */}
                 <Route path="/requests" element={<Requests />} />   {/* Recep */}
                 <Route path="/plan" element={<StudyPlan />} />      {/* Kenan */}
+                <Route path="/exams" element={<Exams />} />         {/* Kerem + Kenan (grafik) · koç yalnızca görüntüler */}
               </Route>
 
               <Route element={<ProtectedRoute roles={['student']} />}>
-                <Route path="/exams" element={<Exams />} />                {/* Kerem + Kenan (grafik) */}
                 <Route path="/payment/:requestId" element={<Payment />} /> {/* Recep */}
               </Route>
 
