@@ -19,6 +19,7 @@
 //
 // GET /api/exams                    → { denemeler: [{ id, exam_type, exam_name, exam_date, total_net, subject_count }] }
 //   Öğrenci: kendi denemeleri · Koç/Admin: ?studentId=3 zorunlu (koç yalnızca aktif öğrencisini görür)
+//   Koçun öğrenci listesi: GET /api/requests/my-students (Recep) — aynı "aktif" kuralı
 //   İsteğe bağlı süzme: ?type=TYT
 //
 // GET /api/exams/stats              → seçilen türde analiz (yetki ve ?studentId kuralı listeyle aynı)
@@ -34,9 +35,6 @@
 //   }
 //
 // GET /api/exams/:id                → { deneme: { ..., total_net, results: [...] } }  (ders bazında detay)
-//
-// GET /api/exams/students  (yalnızca koç) → { ogrenciler: [{ id, name, email }] }
-//   Koçun denemelerini görebileceği aktif öğrencileri (talebi onaylanmış/ödenmiş) listeler.
 //
 // DELETE /api/exams/:id  (yalnızca denemenin sahibi öğrenci) → { silindi: id }
 //
@@ -57,10 +55,6 @@ router.get('/', requireAuth, async (req, res, next) => {
 
 router.get('/stats', requireAuth, async (req, res, next) => {
   try { res.json(await examService.getStats(req.user, req.query)); } catch (err) { next(err); }
-});
-
-router.get('/students', requireAuth, requireRole('coach'), async (req, res, next) => {
-  try { res.json(await examService.listStudents(req.user)); } catch (err) { next(err); }
 });
 
 router.get('/subjects', requireAuth, (req, res) => {

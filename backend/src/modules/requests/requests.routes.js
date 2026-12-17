@@ -10,9 +10,10 @@ const { requireAuth, requireRole } = require('../../shared/middleware/authMiddle
 const repo = new RequestRepository();
 const listings = new ListingRepository();
 const uid = (req) => Number(req.user.id);
+const isId = (v) => /^\d+$/.test(String(v));
 
-// Deneme: POST /api/requests/demo-akis
-router.post('/demo-akis', (req, res) => {
+// Deneme (State kalıbı gösterimi): POST /api/requests/demo-akis — yalnızca yönetici
+router.post('/demo-akis', requireAuth, requireRole('admin'), (req, res) => {
   const r = new RequestContext('PENDING');
   const adimlar = [r.status];
   r.approve(); adimlar.push(r.status);
@@ -21,9 +22,14 @@ router.post('/demo-akis', (req, res) => {
   res.json({ adimlar });
 });
 
+// Talebin tarafı mı? (talebi açan öğrenci, ilanın koçu veya yönetici)
+const canSee = (req, r) =>
+  req.user.role === 'admin' || r.student_id === uid(req) || r.coach_id === uid(req);
+
 // Ortak geçiş: durumu State kalıbıyla değiştirir, DB'yi günceller, olayı yayınlar
 async function transition(req, res, next, action, allowed) {
   try {
+    if (!isId(req.params.id)) return res.status(400).json({ hata: 'Geçersiz talep numarası' });
     const request = await repo.findDetail(req.params.id);
     if (!request) return res.status(404).json({ hata: 'Talep bulunamadı' });
     if (!allowed(request)) return res.status(403).json({ hata: 'Bu talep üzerinde yetkiniz yok' });
@@ -37,14 +43,13 @@ async function transition(req, res, next, action, allowed) {
 
     // Bildirim, işlemi yapmayan tarafa gider
     const notifyUser = uid(req) === request.student_id ? request.coach_id : request.student_id;
-    // DEĞİŞTİ: listingTitle eklendi (observer mesajı için)
     eventBus.publish(EVENTS.REQUEST_STATUS_CHANGED, {
       userId: notifyUser,
       requestId: request.id,
       status: ctx.status,
       listingTitle: request.listing_title,
     });
-    res.json(updated);
+    res.json(await repo.findDetail(request.id));
   } catch (e) { next(e); }
 }
 
@@ -56,23 +61,46 @@ router.get('/', requireAuth, async (req, res, next) => {
     const { role } = req.user;
     if (role === 'student') return res.json(await repo.findByStudent(uid(req)));
     if (role === 'coach') return res.json(await repo.findByCoach(uid(req)));
-    res.json(await repo.findAll());
+    res.json(await repo.findAllDetailed());
+  } catch (e) { next(e); }
+});
+
+// GET /api/requests/my-students  -> koçun aktif öğrencileri [{ id, name, email }]
+// Kullananlar: Kenan (Öğrencilerim / görev atama), Emir Ali (sohbet kişileri), Kerem (denemeler)
+router.get('/my-students', requireAuth, requireRole('coach'), async (req, res, next) => {
+  try { res.json(await repo.findActiveStudentsOfCoach(uid(req))); } catch (e) { next(e); }
+});
+
+// GET /api/requests/my-coaches  -> öğrencinin aktif koçları [{ id, name, email }]
+router.get('/my-coaches', requireAuth, requireRole('student'), async (req, res, next) => {
+  try { res.json(await repo.findActiveCoachesOfStudent(uid(req))); } catch (e) { next(e); }
+});
+
+// GET /api/requests/:id  -> tek talep (yalnızca talebin tarafları ve yönetici)
+router.get('/:id', requireAuth, async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(400).json({ hata: 'Geçersiz talep numarası' });
+    const request = await repo.findDetail(req.params.id);
+    if (!request) return res.status(404).json({ hata: 'Talep bulunamadı' });
+    if (!canSee(req, request)) return res.status(403).json({ hata: 'Bu talep size ait değil' });
+    res.json(request);
   } catch (e) { next(e); }
 });
 
 // POST /api/requests  { listingId, note }  (sadece öğrenci)
 router.post('/', requireAuth, requireRole('student'), async (req, res, next) => {
   try {
-    const listing = await listings.findById(req.body.listingId);
+    if (!isId(req.body.listingId)) return res.status(400).json({ hata: 'Geçersiz ilan' });
+    const listing = await listings.findDetail(req.body.listingId);
     if (!listing || !listing.is_active) return res.status(404).json({ hata: 'İlan bulunamadı' });
 
+    const note = req.body.note ? String(req.body.note).trim().slice(0, 1000) : null;
     const created = await repo.create({
       listing_id: listing.id,
       student_id: uid(req),
-      note: req.body.note ? String(req.body.note) : null,
+      note: note || null,
     });
 
-    // DEĞİŞTİ: observer coachId, studentName, listingTitle bekliyor
     const detail = await repo.findDetail(created.id);
     eventBus.publish(EVENTS.REQUEST_CREATED, {
       coachId: listing.coach_id,
@@ -81,7 +109,7 @@ router.post('/', requireAuth, requireRole('student'), async (req, res, next) => 
       requestId: created.id,
       status: created.status,
     });
-    res.status(201).json(created);
+    res.status(201).json(detail);
   } catch (e) {
     // one_active_request indeksi: aynı ilana aktif talep zaten var
     if (e.code === '23505') return res.status(409).json({ hata: 'Bu ilana zaten aktif bir talebiniz var' });

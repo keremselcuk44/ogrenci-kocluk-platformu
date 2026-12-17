@@ -20,7 +20,9 @@ async function requireAuth(req, res, next) {
     const { rows } = await db.query('SELECT id, role, is_active FROM users WHERE id = $1', [payload.id]);
     const row = rows[0];
     if (!row) return res.status(401).json({ hata: 'Geçersiz oturum' });
-    if (!row.is_active) return res.status(403).json({ hata: 'Hesabınız askıya alınmış' });
+    // 401: oturum artık geçersiz → api/client.js bunu görünce kullanıcıyı otomatik çıkış yaptırır.
+    // (403 dönseydi engellenen kullanıcının sayfası açık kalır, sadece istekleri hata verirdi.)
+    if (!row.is_active) return res.status(401).json({ hata: 'Hesabınız askıya alınmış' });
     req.user = { id: row.id, role: row.role };
     next();
   } catch (err) {

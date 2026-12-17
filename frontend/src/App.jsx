@@ -4,74 +4,90 @@
 //   GuestRoute    → yalnızca giriş YAPMAMIŞ kullanıcılar (login, register)
 //   AdaptiveLayout→ herkese açık ama giriş yapan kullanıcı panel düzeninde görür (ilanlar)
 //   ProtectedRoute→ giriş zorunlu; roles verilirse yalnızca o roller
-// Yeni sayfa: buraya route + layouts/navigation.js içine menü satırı ekleyin.
-import { Routes, Route, Navigate } from 'react-router-dom';
+// Yeni sayfa: buraya lazy route + layouts/navigation.js içine menü satırı ekleyin.
+import { Suspense, lazy } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute';
+import { Loading, ToastProvider } from './components';
 import PublicLayout from './layouts/PublicLayout';
 import AppLayout, { AdaptiveLayout } from './layouts/AppLayout';
+import { useDocumentTitle, getTitleForPath } from './hooks/useDocumentTitle';
 
-import Landing from './pages/Landing';
-import Home from './pages/Home';
-import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
-import Profile from './pages/profile/Profile';
-import Exams from './pages/exams/Exams';
-import Listings from './pages/listings/Listings';
-import Requests from './pages/requests/Requests';
-import Payment from './pages/payment/Payment';
-import StudyPlan from './pages/study-plan/StudyPlan';
-import Chat from './pages/chat/Chat';
-import Admin from './pages/admin/Admin';
-import NotFound from './pages/errors/NotFound';
+const Landing = lazy(() => import('./pages/Landing'));
+const Home = lazy(() => import('./pages/Home'));
+const Login = lazy(() => import('./pages/auth/Login'));
+const Register = lazy(() => import('./pages/auth/Register'));
+const Profile = lazy(() => import('./pages/profile/Profile'));
+const Exams = lazy(() => import('./pages/exams/Exams'));
+const Listings = lazy(() => import('./pages/listings/Listings'));
+const ListingDetail = lazy(() => import('./pages/listings/ListingDetail'));
+const Requests = lazy(() => import('./pages/requests/Requests'));
+const Payment = lazy(() => import('./pages/payment/Payment'));
+const StudyPlan = lazy(() => import('./pages/study-plan/StudyPlan'));
+const Chat = lazy(() => import('./pages/chat/Chat'));
+const Admin = lazy(() => import('./pages/admin/Admin'));
+const NotFound = lazy(() => import('./pages/errors/NotFound'));
+
+function RouteTitleSync() {
+  const { pathname } = useLocation();
+  useDocumentTitle(getTitleForPath(pathname));
+  return null;
+}
 
 export default function App() {
   return (
-    <Routes>
-      {/* Herkese açık site */}
-      <Route element={<PublicLayout />}>
-        <Route path="/" element={<Landing />} />
-      </Route>
-
-      {/* Sadece giriş yapmamış ziyaretçiler */}
-      <Route element={<GuestRoute />}>
-        <Route path="/login" element={<Login />} />       {/* Kerem */}
-        <Route path="/register" element={<Register />} /> {/* Kerem */}
-      </Route>
-
-      {/* Herkese açık, giriş yapana panel düzeninde */}
-      <Route element={<AdaptiveLayout />}>
-        <Route path="/listings" element={<Listings />} /> {/* Recep */}
-      </Route>
-
-      {/* Giriş zorunlu sayfalar */}
-      <Route element={<ProtectedRoute />}>
-        <Route element={<AppLayout />}>
-          <Route path="/profile" element={<Profile />} /> {/* Kerem */}
-          <Route path="/chat" element={<Chat />} />       {/* Emir Ali */}
-
-          <Route element={<ProtectedRoute roles={['student', 'coach']} />}>
-            <Route path="/panel" element={<Home />} />          {/* Kenan */}
-            <Route path="/requests" element={<Requests />} />   {/* Recep */}
-            <Route path="/plan" element={<StudyPlan />} />      {/* Kenan */}
-            <Route path="/exams" element={<Exams />} />         {/* Kerem + Kenan (grafik) · koç yalnızca görüntüler */}
+    <ToastProvider>
+      <RouteTitleSync />
+      <Suspense fallback={<Loading text="Sayfa yükleniyor..." />}>
+        <Routes>
+          {/* Herkese açık site */}
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<Landing />} />
           </Route>
 
-          <Route element={<ProtectedRoute roles={['student']} />}>
-            <Route path="/payment/:requestId" element={<Payment />} /> {/* Recep */}
+          {/* Sadece giriş yapmamış ziyaretçiler */}
+          <Route element={<GuestRoute />}>
+            <Route path="/login" element={<Login />} />       {/* Kerem */}
+            <Route path="/register" element={<Register />} /> {/* Kerem */}
           </Route>
 
-          <Route element={<ProtectedRoute roles={['admin']} />}>
-            <Route path="/admin" element={<Admin />} />  {/* Emir Ali */}
+          {/* Herkese açık, giriş yapana panel düzeninde */}
+          <Route element={<AdaptiveLayout />}>
+            <Route path="/listings" element={<Listings />} /> {/* Recep */}
+            <Route path="/listings/:id" element={<ListingDetail />} /> {/* Recep */}
           </Route>
 
-          <Route path="/dashboard" element={<Navigate to="/panel" replace />} />
-        </Route>
-      </Route>
+{/* Giriş zorunlu sayfalar */}
+          <Route element={<ProtectedRoute />}>
+            <Route element={<AppLayout />}>
+              <Route path="/profile" element={<Profile />} /> {/* Kerem */}
+              <Route path="/chat" element={<Chat />} />       {/* Emir Ali */}
 
-      {/* 404 */}
-      <Route element={<PublicLayout />}>
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+              <Route element={<ProtectedRoute roles={['student', 'coach']} />}>
+                <Route path="/panel" element={<Home />} />          {/* Kenan */}
+                <Route path="/requests" element={<Requests />} />   {/* Recep */}
+                <Route path="/plan" element={<StudyPlan />} />      {/* Kenan */}
+                <Route path="/exams" element={<Exams />} />         {/* Kerem + Kenan (grafik) · koç yalnızca görüntüler */}
+              </Route>
+
+              <Route element={<ProtectedRoute roles={['student']} />}>
+                <Route path="/payment/:requestId" element={<Payment />} /> {/* Recep */}
+              </Route>
+
+              <Route element={<ProtectedRoute roles={['admin']} />}>
+                <Route path="/admin" element={<Admin />} />  {/* Emir Ali */}
+              </Route>
+
+              <Route path="/dashboard" element={<Navigate to="/panel" replace />} />
+            </Route>
+          </Route>
+
+          {/* 404 */}
+          <Route element={<PublicLayout />}>
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </ToastProvider>
   );
 }
