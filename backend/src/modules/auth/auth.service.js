@@ -12,6 +12,8 @@ const users = new BaseRepository('users');
 // Dışarıdan kayıtla alınabilecek roller (admin hesabı herkese açık kayıtla oluşturulamaz)
 const PUBLIC_ROLES = ['student', 'coach'];
 const MIN_PASSWORD_LENGTH = 6;
+const NAME_MIN = 2;
+const NAME_MAX = 100; // users.name VARCHAR(100)
 const TOKEN_EXPIRES_IN = '7d';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,6 +25,13 @@ const toUser = (row) => UserFactory.create(row.role, { id: row.id, name: row.nam
 
 const signToken = (user) =>
   jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: TOKEN_EXPIRES_IN });
+
+// Ad kuralı kayıt ve profil güncellemede aynı: 2–100 karakter
+function validateName(name) {
+  if (name.length < NAME_MIN || name.length > NAME_MAX) {
+    throw httpError(400, `Ad ${NAME_MIN}–${NAME_MAX} karakter arasında olmalıdır`);
+  }
+}
 
 // Giriş/kayıt sonrası istemciye dönen ortak yanıt
 const session = (user) => ({ token: signToken(user), kullanici: user.toJSON() });
@@ -38,6 +47,7 @@ async function register({ name, email, password, role = 'student' }) {
   password = String(password || '');
 
   if (!name || !email || !password) throw httpError(400, 'Ad, e-posta ve şifre zorunludur');
+  validateName(name);
   if (!EMAIL_REGEX.test(email)) throw httpError(400, 'Geçerli bir e-posta adresi girin');
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw httpError(400, `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır`);
@@ -85,7 +95,7 @@ async function getCurrentUser(id) {
 async function updateProfile(id, { name }) {
   name = String(name || '').trim();
   if (!name) throw httpError(400, 'Ad boş olamaz');
-  if (name.length > 100) throw httpError(400, 'Ad en fazla 100 karakter olabilir');
+  validateName(name);
   const row = await users.update(id, { name });
   if (!row || !row.is_active) throw httpError(401, 'Geçersiz oturum');
   return { kullanici: toUser(row).toJSON() };

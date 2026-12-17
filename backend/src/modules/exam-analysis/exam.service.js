@@ -3,6 +3,9 @@
 const db = require('../../config/db');
 const EventBus = require('../../shared/EventBus');
 const NetCalculator = require('./NetCalculator');
+const RequestRepository = require('../requests/request.repository');
+
+const requests = new RequestRepository();
 
 const { EVENTS } = EventBus;
 
@@ -74,42 +77,17 @@ function validate({ type, name, date, results }) {
   return { examType, examName, examDate: date || null, rows };
 }
 
-// Bir koçun "aktif" saydığı talep durumları. canView, bildirim ve öğrenci listesi aynı kuralı kullanır.
-const ACTIVE_STATUSES = ['APPROVED', 'PAID'];
-
-// Öğrencinin aktif koçları (talebi onaylanmış veya ödenmiş ilanların sahipleri)
+// Aktif koçluk ilişkisi kuralı TEK YERDE: Recep'in RequestRepository'si (ACTIVE_STATUSES).
+// Deneme görme yetkisi, koç bildirimi ve koçun öğrenci listesi (/api/requests/my-students) aynı kuralı kullanır.
 async function findActiveCoachIds(studentId) {
-  const { rows } = await db.query(
-    `SELECT DISTINCT l.coach_id
-       FROM requests r
-       JOIN listings l ON l.id = r.listing_id
-      WHERE r.student_id = $1 AND r.status = ANY($2)`,
-    [studentId, ACTIVE_STATUSES]
-  );
-  return rows.map((r) => r.coach_id);
-}
-
-// GET /api/exams/students → koçun denemelerini görebileceği aktif öğrenciler (engellenenler hariç)
-// canView ile aynı kural: koç burada listelenmeyen öğrencinin denemesini göremez.
-async function listStudents(user) {
-  if (user.role !== 'coach') throw httpError(403, 'Bu işlem için yetkiniz yok');
-  const { rows } = await db.query(
-    `SELECT DISTINCT u.id, u.name, u.email
-       FROM requests r
-       JOIN listings l ON l.id = r.listing_id
-       JOIN users u ON u.id = r.student_id
-      WHERE l.coach_id = $1 AND r.status = ANY($2) AND u.is_active = TRUE
-      ORDER BY u.name ASC`,
-    [user.id, ACTIVE_STATUSES]
-  );
-  return { ogrenciler: rows };
+  return (await requests.findActiveCoachesOfStudent(studentId)).map((c) => c.id);
 }
 
 // Kim kimin denemesini görebilir: öğrenci kendisininkini, koç aktif öğrencisininkini, admin herkesinkini
 async function canView(user, studentId) {
   if (user.role === 'admin') return true;
   if (user.role === 'student') return user.id === studentId;
-  if (user.role === 'coach') return (await findActiveCoachIds(studentId)).includes(user.id);
+  if (user.role === 'coach') return requests.isActivePair(user.id, studentId);
   return false;
 }
 
@@ -329,4 +307,4 @@ async function getStats(user, query = {}) {
   };
 }
 
-module.exports = { createExam, listExams, getExam, getStats, deleteExam, listStudents };
+module.exports = { createExam, listExams, getExam, getStats, deleteExam };

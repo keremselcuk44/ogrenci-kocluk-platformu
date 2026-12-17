@@ -1,4 +1,14 @@
 // Sorumlu: Kerem (ortak dosya - değiştirmeden önce gruba haber verin)
+
+// JWT_SECRET olmadan token imzalanamaz/doğrulanamaz: sunucu yarım çalışmak yerine açılışta dursun.
+if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
+  console.error('❌ JWT_SECRET tanımlı değil. Proje kökünde .env dosyası oluşturun (cp .env.example .env) ve docker compose up --build ile yeniden başlatın.');
+  process.exit(1);
+}
+if (process.env.JWT_SECRET === 'degistir_bunu_uzun_bir_metin_yap') {
+  console.warn('⚠️  JWT_SECRET hâlâ .env.example içindeki örnek değer. Yayına almadan önce uzun, rastgele bir değerle değiştirin.');
+}
+
 const http = require('http');
 const express = require('express');
 const cors = require('cors');
@@ -28,6 +38,9 @@ app.use('/api/study-plan', require('./modules/study-plan/studyPlan.routes')); //
 app.use('/api/notifications', require('./modules/notifications/notifications.routes')); // Emir Ali
 app.use('/api/chat', require('./modules/chat/chat.routes'));              // Emir Ali
 app.use('/api/admin', require('./modules/admin/admin.routes'));           // Emir Ali
+
+// Tanımsız API adresi → HTML yerine JSON 404
+app.use('/api', (req, res) => res.status(404).json({ hata: 'İstenen API adresi bulunamadı' }));
 
 app.use(errorHandler);
 

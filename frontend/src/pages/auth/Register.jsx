@@ -7,6 +7,10 @@ import { homePathFor, useAuth } from '../../context/AuthContext';
 import { Button, Input } from '../../components';
 import AuthShell from './AuthShell';
 
+// Backend'deki kuralla aynı (auth.service.js → validateName)
+const NAME_MIN = 2;
+const NAME_MAX = 100;
+
 export default function Register() {
   const { register } = useAuth();
   const navigate = useNavigate();
@@ -26,14 +30,20 @@ export default function Register() {
   const onSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const name = form.name.trim();
+    if (name.length < NAME_MIN || name.length > NAME_MAX) {
+      setError(`Ad ${NAME_MIN}–${NAME_MAX} karakter arasında olmalıdır`);
+      return;
+    }
     if (form.password !== form.password2) {
       setError('Şifreler birbiriyle aynı değil');
       return;
     }
     setLoading(true);
     try {
-      const { password2, ...payload } = form;
-      const user = await register(payload);
+      const { password2, ...rest } = form;
+      // E-posta büyük/küçük harf duyarsız: "Ali@Koc.com" ile "ali@koc.com" aynı hesap
+      const user = await register({ ...rest, name, email: form.email.trim().toLowerCase() });
       navigate(homePathFor(user), { replace: true });
     } catch (err) {
       setError(errorMessage(err, 'Kayıt oluşturulamadı'));
@@ -71,6 +81,8 @@ export default function Register() {
           placeholder="Adın Soyadın"
           value={form.name}
           onChange={onChange}
+          minLength={NAME_MIN}
+          maxLength={NAME_MAX}
           required
           autoFocus
         />
@@ -81,7 +93,9 @@ export default function Register() {
           autoComplete="email"
           placeholder="ornek@koc.com"
           value={form.email}
-          onChange={onChange}
+          onChange={(e) => setForm({ ...form, email: e.target.value.toLowerCase() })}
+          autoCapitalize="none"
+          spellCheck={false}
           required
         />
         <Input
