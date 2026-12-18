@@ -1,4 +1,4 @@
-# 📄 Final Proje Raporu — Öğrenci Koçluk ve Gelişim Platformu
+# 📄 Final Proje Raporu — Öğrenci Koçluk ve Gelişim Platformu (v2)
 
 **Ders:** Yazılım ve Tasarım Mimarisi  
 **Proje:** Öğrenci Koçluk ve Gelişim Platformu  
@@ -9,97 +9,82 @@
 
 ## 1. Proje Özeti ve Amaç
 
-**Öğrenci Koçluk ve Gelişim Platformu**, TYT, AYT ve LGS gibi sınavlara hazırlanan öğrencilerin bireysel koçlarla eşleşmesini, deneme net gelişimlerini grafiklerle takip etmesini, haftalık çalışma görevlerini yönetmesini ve koçlarıyla gerçek zamanlı iletişim kurmasını sağlayan **modüler monolit** mimarili bir web uygulamasıdır.
+**Öğrenci Koçluk ve Gelişim Platformu**, TYT, AYT ve LGS sınavlarına hazırlanan öğrencilerin bireysel koçlarla eşleşmesini, deneme net gelişimlerini grafiklerle takip etmesini, haftalık çalışma görevlerini yönetmesini ve koçlarıyla güvenli biçimde gerçek zamanlı iletişim kurmasını sağlayan **modüler monolit** mimarili bir web uygulamasıdır.
 
-Platform üç kullanıcı rolünü destekler:
-- **Öğrenci (`student`):** Koç ilanlarını inceler, koçluk talebi oluşturur, deneme netlerini kaydedip gelişim grafiğini izler, çalışma görevlerini tamamlar ve koçuyla anlık sohbet eder.
-- **Koç (`coach`):** Koçluk ilanı yayınlar, gelen talepleri onaylar, öğrencilerine haftalık görev atar, deneme bildirimleri alır ve öğrencileriyle mesajlaşır.
-- **Yönetici (`admin`):** Platform istatistiklerini izler, kullanıcıları denetler (engelleme / engel kaldırma) ve uygunsuz ilanları kaldırır.
+Platform dört erişim seviyesini destekler:
+- **Ziyaretçi:** Tanıtım ana sayfasını (`/`) ve koç ilanlarını (`/listings`) inceler; `/register` üzerinden öğrenci veya koç hesabı açabilir.
+- **Öğrenci (`student`):** İlanlara talep gönderir, demo ödeme yapar, deneme netlerini kaydeder, haftalık görevlerini tamamlar ve yalnızca eşleştiği aktif koçlarla anlık sohbet eder.
+- **Koç (`coach`):** Koçluk ilanı yayınlar, gelen talepleri onaylar, yalnızca aktif öğrencilerinin denemelerini görür, görev atar ve aktif öğrencileriyle mesajlaşır.
+- **Yönetici (`admin`):** Platform istatistiklerini izler, kullanıcıları filtreler/sayfalar, yeni koç hesabı oluşturur, rol değiştirir, engelleme anında kullanıcının oturumunu sonlandırır (`force-logout`) ve ilan denetimi yapar.
 
 ---
 
-## 2. Sistem Mimarisi ve Teknoloji Yığını
+## 2. Sistem ve Frontend Mimarisi
 
-### 2.1. Neden Modüler Monolit?
-Dört kişilik geliştirici ekibinin paralel çalışabilmesi, ortak dosyalar üzerinde çakışmaların en aza indirilmesi ve dağıtımın tek bir Docker Compose dosyasıyla kolayca yönetilebilmesi için **Modüler Monolit** mimarisi seçilmiştir. Her iş alanı kendi klasöründe (`backend/src/modules/<modul>`) yaşar; veritabanı erişimi `BaseRepository`, modüller arası olay iletişimi ise `EventBus` üzerinden soyutlanır.
+### 2.1. Modüler Monolit Backend
+Backend tek bir Node.js/Express + Socket.IO servisi olarak çalışır ancak iş alanları (`auth`, `exam-analysis`, `listings`, `requests`, `payment`, `study-plan`, `chat`, `notifications`, `admin`) klasör sınırlarıyla ayrılmıştır. Tüm korumalı REST uçları `authMiddleware.js` ile JWT + veritabanı (`is_active`, `role`) doğrulamasından geçer.
 
-### 2.2. Teknoloji Yığını
+### 2.2. Frontend Katmanları (`AuthContext → ProtectedRoute → Layout → Sayfa`)
+- **`AuthContext.jsx` (`useAuth`):** Tüm uygulama tek oturum kaynağından beslenir; açılışta `/api/auth/me` ile token doğrulanır, `401` veya Socket.IO `force-logout` geldiğinde otomatik çıkış yapılır.
+- **`ProtectedRoute` / `GuestRoute`:** Giriş yapmayanları `/login`'e yönlendirir (giriş sonrası geri döner); yetkisiz rollere `403 Forbidden`, bilinmeyen yollara `404 NotFound` gösterir.
+- **`PublicLayout`, `AdaptiveLayout`, `AppLayout`:** Ziyaretçiye tanıtım menüsü, giriş yapan kullanıcıya rol bazlı yan menü (`navigation.js`), profil/çıkış menüsü, mobil çekmece menü ve **🔔 Bildirim Merkezi** sunar.
 
-| Katman | Teknoloji | Görevi |
-|---|---|---|
-| **Frontend** | React 18, Vite, React Router, Axios, Recharts, Socket.IO Client | Tek sayfa uygulama (SPA), grafikler ve canlı sohbet/bildirim arayüzü |
-| **Backend** | Node.js, Express 4, Socket.IO 4, JWT, bcryptjs | REST API, rol tabanlı yetkilendirme ve WebSocket sunucusu |
-| **Veritabanı** | PostgreSQL 16 (`pg` Pool) | İlişkisel veri kalıcılığı (9 tablo) |
-| **Altyapı & Süreç** | Docker Compose, GitHub Flow (`main ← dev ← feature/*`) | Tek komutla kurulum, PR incelemeli ekip geliştirme |
-
-*(Sistem mimarisi ve sıra diyagramları için bkz. [../mimari.md](../mimari.md), ER diyagramı için bkz. [../veritabani.md](../veritabani.md).)*
+*(Diyagramlar için bkz. [../mimari.md](../mimari.md), ER diyagramı için [../veritabani.md](../veritabani.md), rol-sayfa tablosu için [../kullanici-kilavuzu.md](../kullanici-kilavuzu.md).)*
 
 ---
 
 ## 3. Uygulanan 5 Tasarım Kalıbı
 
-Projede nesne yönelimli tasarım prensiplerini (SOLID) somutlaştırmak amacıyla **5 farklı tasarım kalıbı** doğrudan çalışan koda entegre edilmiştir:
-
 1. **Observer Kalıbı (`EventBus.js` + `notification.observers.js` — Emir Ali):**  
-   Diğer modüller (`chat`, `requests`, `exam-analysis`, `payment`, `admin`) bildirim modülünü tanımadan yalnızca `EventBus.publish(EVENTS.<OLAY>, veri)` çağrısı yapar. Gözlemciler olayı yakalar, `notifications` tablosuna yazar ve `Socket.IO` ile hedef kullanıcının `user:<id>` odasına anlık iletir. Hata izolasyonu sayesinde bir dinleyicinin hata alması diğerlerini durdurmaz.
-2. **Factory Kalıbı (`UserFactory.js` — Kerem):**  
-   `UserFactory.create(role, data)` ile role göre `Student`, `Coach` veya `Admin` nesnesi ve rol bazlı yetki dizisi üretilir.
-3. **Strategy Kalıbı (`NetCalculator.js` — Kerem):**  
-   `TytStrategy`, `AytStrategy` (`d - y/4`) ve `LgsStrategy` (`d - y/3`) sınıfları ile net hesaplama algoritması çalışma zamanında değiştirilebilir.
-4. **State Kalıbı (`RequestContext.js` — Recep):**  
-   Talep yaşam döngüsündeki `PENDING → APPROVED → PAID → COMPLETED` ve `CANCELLED` geçişleri durum sınıfları tarafından denetlenir; geçersiz geçişler hata fırlatır.
-5. **Repository Kalıbı (`BaseRepository.js` + modül repository'leri — Recep ve Ekip):**  
-   Ortak CRUD sorguları `BaseRepository` içinde merkezileştirilmiş; `ListingRepository`, `ChatRepository` ve `NotificationRepository` bu sınıftan kalıtım alarak kendi alan sorgularını eklemiştir.
+   `REQUEST_CREATED`, `REQUEST_STATUS_CHANGED`, `EXAM_ADDED`, `PAYMENT_COMPLETED`, `NEW_MESSAGE`, `TASK_COMPLETED` ve `USER_BANNED` olayları merkezi `EventBus` üzerinden yayınlanır. Gözlemciler bildirimi `notifications` tablosuna kaydeder, yönlendirme `link`'ini ekler, `Socket.IO` ile hedef odaya iletir ve `USER_BANNED` durumunda `force-logout` gönderip soketi kapatır.
+2. **Factory Kalıbı (`UserFactory.js` — Kerem):** Role göre `Student`, `Coach`, `Admin` nesnesi ve yetki listesi üretir.
+3. **Strategy Kalıbı (`NetCalculator.js` — Kerem):** TYT/AYT (4 yanlış 1 doğru) ve LGS (3 yanlış 1 doğru) net hesaplamasını ve ders soru sınırlarını ayırır.
+4. **State Kalıbı (`RequestContext.js` — Recep):** `PENDING → APPROVED → PAID → COMPLETED / CANCELLED` talep geçişlerini kurallı biçimde yönetir.
+5. **Repository Kalıbı (`BaseRepository.js` + modül repository'leri — Recep ve Ekip):** Veritabanı erişimini iş mantığından ayırır.
 
-*(Tüm UML sınıf diyagramları için bkz. [../tasarim-kaliplari.md](../tasarim-kaliplari.md).)*
+*(UML sınıf diyagramları için bkz. [../tasarim-kaliplari.md](../tasarim-kaliplari.md).)*
 
 ---
 
-## 4. Emir Ali Tarafından Geliştirilen Modüller
+## 4. Emir Ali Tarafından Geliştirilen Güvenlik ve Modül Güncellemeleri (v2)
 
-### 4.1. Gerçek Zamanlı Sohbet (`chat`)
-- **Backend:** `ChatRepository`, `chat.socket.js` (`join`, `message`, `typing` olayları + DB kayıt + `NEW_MESSAGE` olayı yayınlama) ve `chat.routes.js` (`GET /contacts`, `GET /:otherUserId`, `POST /:otherUserId`, `PATCH /:otherUserId/read`).
-- **Frontend:** `socket.js` bağlantı yöneticisi ve `Chat.jsx` ekranı (kişi listesi, arama, okunmamış rozeti, anlık mesaj balonları, yazıyor göstergesi, otomatik kaydırma ve çift mesaj koruması).
+### 4.1. Socket.IO Kimlik Doğrulama ve Rol Bazlı Sohbet (`E1`, `E2`)
+- `chat.socket.js`: `io.use()` ara katmanında `socket.handshake.auth.token` `jwt.verify` ve veritabanı `is_active` kontrolünden geçer; geçersiz veya engellenmiş token'la bağlantı reddedilir.
+- Sunucu bağlanan kullanıcıyı kendisi `user:<socket.data.userId>` odasına alır; istemciden gelen `join(userId)` ve `message.from` alanlarına kesinlikle güvenilmez.
+- `ChatRepository.canChatWith()` ve `/api/chat/contacts`: öğrenci yalnızca aktif koçlarını, koç yalnızca aktif öğrencilerini, admin herkesi görür; yetkisiz eşleşmelerde API `403` ve Socket.IO hata döner.
+- `Chat.jsx`: demo kodları kaldırıldı, `useAuth()` ve `errorMessage()` kullanıldı, `/chat?user=<id>` parametresiyle doğrudan sohbet açma ve boş durum ("Koç Bul") eklendi.
 
-### 4.2. Observer Tabanlı Bildirim Sistemi (`notifications` + `EventBus`)
-- **Backend:** `EventBus.js` (6 olay türü, güvenli async hata izolasyonu), `NotificationRepository`, `notification.observers.js` (DB kaydı + Socket.IO `notification` yayını) ve `notifications.routes.js` (`GET /me`, `PATCH /:id/read`, `PATCH /read-all`, `POST /test-event`).
-- **Frontend:** `NotificationCenter.jsx` — 🔔 bildirim zili, okunmamış sayacı rozeti, açılır bildirim geçmişi listesi, tekil/toplu okundu işaretleme, sağ alt köşede açılan anlık **Toast** kutuları ve canlı Observer test butonları.
+### 4.2. Bildirim Merkezi ve Anlık Çıkış (`E3`, `E4`)
+- `NotificationCenter.jsx`: test butonları ve `POST /api/notifications/test-event` kaldırıldı, `useAuth()` kullanıldı, bildirimlere tıklanınca okundu işaretleme + ilgili sayfaya (`/requests`, `/exams`, `/plan`, `/chat?user=...`) yönlendirme eklendi.
+- `TASK_COMPLETED` olayı dinlenerek koça görev tamamlama bildirimi gönderilir.
+- `USER_BANNED` olayında `force-logout` yayınlanır, kullanıcının soketi kesilir ve `socket.js` üzerinden `window.dispatchEvent(new Event('auth:logout'))` ile açık sekme anında giriş ekranına düşer.
 
-### 4.3. Yönetici Paneli (`admin`)
-- **Backend:** `AdminRepository` ve `admin.routes.js` — tamamı `requireAuth, requireRole('admin')` ile korunan kullanıcı listeleme/filtreleme, engelleme/engel kaldırma (`PATCH /users/:id/ban` + kendini engelleme koruması + `USER_BANNED` olayı), platform istatistikleri (`GET /stats`) ve ilan denetimi (`GET /listings`, `DELETE /listings/:id`).
-- **Frontend:** `Admin.jsx` — 4 istatistik kartı, arama ve rol filtreli kullanıcı tablosu, engelleme/engel kaldırma aksiyonları, ilan denetim sekmesi ve yetkisiz erişim uyarıları.
-
----
-
-## 5. Güvenlik ve Yetkilendirme
-
-- Tüm korumalı uç noktalar `authMiddleware.js` (`requireAuth`) üzerinden JWT doğrulaması yapar.
-- Yönetici uç noktaları ek olarak `requireRole('admin')` ile rol kontrolünden geçer.
-- SQL enjeksiyonuna karşı tüm sorgular PostgreSQL parametreli sorgular (`$1, $2, ...`) ile yazılmıştır.
-- `AdminRepository` hiçbir sorguda `password_hash` sütununu döndürmez.
-- Gizli ortam değişkenleri `.env` dosyasında tutulur ve `.gitignore` ile sürüm kontrolü dışında bırakılır.
+### 4.3. Yönetici Paneli ve Herkese Açık İstatistikler (`E5`, `E6`)
+- `Admin.jsx`: `useAuth()`, `errorMessage()`, ortak `<Modal>` onay penceresi (`window.confirm` kaldırıldı), rol + durum filtresi, kayıt tarihi, "Daha Fazla Yükle" sayfalama, rol değiştirme ve yeni koç hesabı oluşturma eklendi.
+- `GET /api/admin/stats`: aktif talep sayısı, toplam ödeme tutarı ve son 7 günde yeni kayıt olan kullanıcı sayısı eklendi.
+- `GET /api/admin/public-stats`: giriş gerektirmeyen, ana sayfa için yalnızca özet sayıları (`coaches`, `students`, `activeListings`) döndüren uç eklendi.
 
 ---
 
-## 6. Test ve Doğrulama Senaryoları
+## 5. Teslim Öncesi Uçtan Uca Test Senaryosu (10 Adım)
 
-| # | Test Senaryosu | Beklenen Sonuç |
+Temiz kurulum (`docker compose down -v && docker compose up --build`) sonrasında tüm ekiple doğrulanan kabul senaryosu:
+
+| # | Test Adımı | Beklenen Sonuç |
 |---|---|---|
-| T1 | İki farklı tarayıcıda (`Ayşe Koç` ve `Mehmet Öğrenci`) `/chat` ekranını açıp mesaj gönderme | Mesaj karşı ekranda sayfa yenilenmeden görünür, `messages` tablosuna kaydedilir |
-| T2 | Sayfa yenilendiğinde `GET /api/chat/:otherUserId` çağrısı | Önceki mesaj geçmişi kronolojik sırada eksiksiz yüklenir |
-| T3 | `EventBus.publish(EVENTS.REQUEST_STATUS_CHANGED, ...)` tetiklenmesi | Bildirim `notifications` tablosuna yazılır, alıcı ekranında Toast açılır ve 🔔 sayacı +1 artar |
-| T4 | Bildirime tıklanarak `PATCH /api/notifications/:id/read` çağrılması | Bildirim okundu olarak işaretlenir, okunmamış sayacı 1 azalır |
-| T5 | Öğrenci token'ı ile `GET /api/admin/users` isteği | `403 Forbidden` (`Yetkiniz yok`) döner |
-| T6 | Admin token'ı ile `GET /api/admin/stats` ve `PATCH /api/admin/users/3/ban` | İstatistikler gelir, kullanıcı `is_active = false` olur ve `USER_BANNED` bildirimi üretilir |
+| 1 | Ziyaretçi `/`, `/listings` gezer; `/panel`, `/exams`, `/admin` dener | Tanıtım ve ilanlar açılır; korumalı sayfalar `/login`'e yönlendirir |
+| 2 | Yeni öğrenci kayıt olur (`/register`) | Otomatik giriş → `/panel`; menüde yalnızca öğrenci sayfaları vardır |
+| 3 | Öğrenci ilana talep gönderir; koç (`ayse@koc.com`) onaylar | Öğrenciye anlık bildirim (Toast + 🔔) gelir; tıklayınca `/requests` açılır |
+| 4 | Öğrenci demo ödemeyi tamamlar (`/payment/:requestId`) | Talep `PAID` olur, koça ödeme bildirimi gider |
+| 5 | Koç "Öğrencilerim" ekranında bu öğrenciyi görür, görev atar | Başka koçların öğrencilerini göremez; öğrenciye görev eklenir |
+| 6 | Öğrenci görevi tamamlar ve TYT denemesi ekler | Net otomatik hesaplanır, grafik güncellenir, koça bildirim gider |
+| 7 | Koç öğrencinin denemelerini görür; iki tarayıcıda sohbet ederler | JWT korumalı Socket.IO ile anlık mesajlaşma çalışır; başka öğrenciye `403` döner |
+| 8 | Yönetici (`admin@koc.com`) öğrenciyi engeller | Öğrencinin açık sekmesi `force-logout` ile anında `/login`'e düşer, tekrar giremez |
+| 9 | Kullanıcı `/profile`'da ad/şifre günceller ve "Çıkış Yap" der | Güncelleme kalıcıdır; çıkış sonrası korumalı sayfalar açılmaz |
+| 10 | Dar ekranda (mobil) tüm akış denenir | Çekmece menü ve tüm sayfalar taşma olmadan kullanılır |
 
 ---
 
-## 7. Ekran Görüntüleri (Docker Ortamı Çalıştırıldığında Eklenecek)
+## 6. Ekran Görüntüleri
 
-> Aşağıdaki görseller, `docker compose up --build` ile sistem ayağa kaldırıldıktan sonra `docs/rapor/screenshots/` klasörüne kaydedilerek bu bölüme eklenebilir:
-
-1. `01-ana-sayfa.png` — `http://localhost:3000` (Backend & Veritabanı bağlı durumu)
-2. `02-sohbet-iki-pencere.png` — Normal ve gizli tarayıcı penceresinde anlık Socket.IO mesajlaşma
-3. `03-bildirim-toast-ve-zil.png` — 🔔 okunmamış sayacı, açılır bildirim listesi ve sağ altta anlık Toast
-4. `04-yonetici-paneli-istatistik.png` — İstatistik kartları ve kullanıcı yönetimi tablosu
-5. `05-yonetici-ilan-denetimi.png` — İlan denetimi sekmesi ve silme işlemi
+Ekran görüntüsü yerleşim listesi [../kullanici-kilavuzu.md](../kullanici-kilavuzu.md#4-ekran-görüntüsü-yerleşim-planı-docker-çalıştırıldığında-eklenecek) dosyasında tanımlanmıştır (`docs/rapor/screenshots/`).

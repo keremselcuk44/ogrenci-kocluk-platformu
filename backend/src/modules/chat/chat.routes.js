@@ -1,10 +1,12 @@
-// Sorumlu: Emir Ali — /api/chat (geçmiş mesajlar ve kişi listesi)
+// Sorumlu: Emir Ali — /api/chat (geçmiş mesajlar ve rol bazlı kişi listesi)
 const router = require('express').Router();
 const { requireAuth } = require('../../shared/middleware/authMiddleware');
 const EventBus = require('../../shared/EventBus');
 const ChatRepository = require('./chat.repository');
+const NotificationRepository = require('../notifications/notification.repository');
 
 const repo = new ChatRepository();
+const notifRepo = new NotificationRepository();
 
 function getUserId(req) {
   return Number(req.user?.id ?? req.user?.userId ?? req.user?.sub);
@@ -23,21 +25,21 @@ router.get('/', (req, res) => {
   });
 });
 
-// GET /api/chat/contacts — Mesajlaşılacak kişi listesi + son mesaj + okunmamış sayısı
+// GET /api/chat/contacts — Rol bazlı kişi listesi (öğrenci -> aktif koçları, koç -> aktif öğrencileri, admin -> herkes)
 router.get('/contacts', requireAuth, async (req, res, next) => {
   try {
     const userId = getUserId(req);
     if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(401).json({ hata: 'Geçersiz kullanıcı kimliği' });
     }
-    const contacts = await repo.getContactsForUser(userId);
+    const contacts = await repo.getContactsForUser({ id: userId, role: req.user.role });
     res.json({ contacts });
   } catch (err) {
     next(err);
   }
 });
 
-// GET /api/chat/:otherUserId — İki kullanıcı arasındaki mesaj geçmişi
+// GET /api/chat/:otherUserId — İki kullanıcı arasındaki mesaj geçmişi (yetki kontrollü)
 router.get('/:otherUserId', requireAuth, async (req, res, next) => {
   try {
     const userId = getUserId(req);
@@ -46,17 +48,21 @@ router.get('/:otherUserId', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Geçersiz kullanıcı kimliği' });
     }
 
+    // Kullanıcı varlığı sızıntısını (user enumeration) önlemek için
+    // admin dışındaki rollerde önce eşleşme yetkisi kontrol edilir: 10 da 99 da aynı 403 döner.
+    const allowed = await repo.canChatWith({ id: userId, role: req.user.role }, otherUserId);
+    if (!allowed) {
+      if (req.user.role === 'admin') {
+        const target = await repo.getUserSummary(otherUserId);
+        if (!target) return res.status(404).json({ hata: 'Kullanıcı bulunamadı' });
+      }
+      return res.status(403).json({ hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' });
+    }
+
+    const otherUser = await repo.getUserSummary(otherUserId);
     const limit = Number(req.query.limit) || 100;
     const offset = Number(req.query.offset) || 0;
-
-    const [messages, otherUser] = await Promise.all([
-      repo.getConversation(userId, otherUserId, { limit, offset }),
-      repo.getUserSummary(otherUserId),
-    ]);
-
-    if (!otherUser) {
-      return res.status(404).json({ hata: 'Kullanıcı bulunamadı' });
-    }
+    const messages = await repo.getConversation(userId, otherUserId, { limit, offset });
 
     res.json({ otherUser, messages });
   } catch (err) {
@@ -78,9 +84,13 @@ router.post('/:otherUserId', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Mesaj içeriği boş olamaz' });
     }
 
-    const otherUser = await repo.getUserSummary(otherUserId);
-    if (!otherUser) {
-      return res.status(404).json({ hata: 'Alıcı kullanıcı bulunamadı' });
+    const allowed = await repo.canChatWith({ id: userId, role: req.user.role }, otherUserId);
+    if (!allowed) {
+      if (req.user.role === 'admin') {
+        const target = await repo.getUserSummary(otherUserId);
+        if (!target) return res.status(404).json({ hata: 'Alıcı kullanıcı bulunamadı' });
+      }
+      return res.status(403).json({ hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' });
     }
 
     const saved = await repo.saveMessage({
@@ -94,7 +104,7 @@ router.post('/:otherUserId', requireAuth, async (req, res, next) => {
       id: saved.id,
       to: otherUserId,
       from: userId,
-      senderName: sender?.name || req.user?.name,
+      senderName: sender?.name || `Kullanıcı #${userId}`,
       text,
     });
 
@@ -119,7 +129,13 @@ router.patch('/:otherUserId/read', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Geçersiz kullanıcı kimliği' });
     }
 
+    const allowed = await repo.canChatWith({ id: userId, role: req.user.role }, otherUserId);
+    if (!allowed) {
+      return res.status(403).json({ hata: 'Bu kullanıcıyla mesajlaşma yetkiniz yok' });
+    }
+
     const markedCount = await repo.markConversationAsRead(userId, otherUserId);
+    await notifRepo.markByTypeAsRead(userId, 'mesaj');
     res.json({ mesaj: 'Mesajlar okundu işaretlendi', markedCount });
   } catch (err) {
     next(err);

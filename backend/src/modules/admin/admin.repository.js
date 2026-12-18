@@ -2,7 +2,23 @@
 const db = require('../../config/db');
 
 class AdminRepository {
-  async getUsers({ role, search, isActive } = {}) {
+  // E6: Herkese açık ana sayfa istatistikleri (yalnızca özet sayılar)
+  async getPublicStats() {
+    const { rows } = await db.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM users WHERE role = 'coach' AND is_active = TRUE) AS coaches,
+        (SELECT COUNT(*)::int FROM users WHERE role = 'student' AND is_active = TRUE) AS students,
+        (SELECT COUNT(*)::int FROM listings WHERE is_active = TRUE) AS active_listings
+    `);
+    const row = rows[0] || { coaches: 0, students: 0, active_listings: 0 };
+    return {
+      coaches: row.coaches,
+      students: row.students,
+      activeListings: row.active_listings,
+    };
+  }
+
+  async getUsers({ role, search, isActive, page = 1, limit = 10 } = {}) {
     const conditions = [];
     const params = [];
 
@@ -22,14 +38,33 @@ class AdminRepository {
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const countRes = await db.query(
+      `SELECT COUNT(*)::int AS total FROM users ${where}`,
+      params
+    );
+    const total = countRes.rows[0]?.total ?? 0;
+
+    const dataParams = [...params, safeLimit, offset];
     const { rows } = await db.query(
       `SELECT id, name, email, role, is_active, created_at
        FROM users
        ${where}
-       ORDER BY id ASC`,
-      params
+       ORDER BY created_at DESC, id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      dataParams
     );
-    return rows;
+
+    return {
+      users: rows,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      hasMore: offset + rows.length < total,
+    };
   }
 
   async findUserById(id) {
@@ -53,6 +88,37 @@ class AdminRepository {
     return rows[0] || null;
   }
 
+  async setUserRole(id, role) {
+    const { rows } = await db.query(
+      `UPDATE users
+       SET role = $1
+       WHERE id = $2
+       RETURNING id, name, email, role, is_active, created_at`,
+      [role, Number(id)]
+    );
+    return rows[0] || null;
+  }
+
+  async createCoach({ name, email, passwordHash }) {
+    const { rows } = await db.query(
+      `INSERT INTO users (name, email, password_hash, role, is_active)
+       VALUES ($1, $2, $3, 'coach', TRUE)
+       RETURNING id, name, email, role, is_active, created_at`,
+      [name, email, passwordHash]
+    );
+    return rows[0];
+  }
+
+  async deleteUser(id) {
+    const { rows } = await db.query(
+      `DELETE FROM users
+       WHERE id = $1
+       RETURNING id, name, email, role`,
+      [Number(id)]
+    );
+    return rows[0] || null;
+  }
+
   async getStats() {
     const [usersRes, listingsRes, requestsRes, extrasRes] = await Promise.all([
       db.query(`
@@ -62,7 +128,8 @@ class AdminRepository {
           COUNT(*) FILTER (WHERE role = 'coach')::int AS coaches,
           COUNT(*) FILTER (WHERE role = 'admin')::int AS admins,
           COUNT(*) FILTER (WHERE is_active = TRUE)::int AS active,
-          COUNT(*) FILTER (WHERE is_active = FALSE)::int AS banned
+          COUNT(*) FILTER (WHERE is_active = FALSE)::int AS banned,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS new_last_7_days
         FROM users
       `),
       db.query(`
@@ -74,6 +141,7 @@ class AdminRepository {
       db.query(`
         SELECT
           COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE status IN ('PENDING', 'APPROVED', 'PAID'))::int AS active,
           COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending,
           COUNT(*) FILTER (WHERE status = 'APPROVED')::int AS approved,
           COUNT(*) FILTER (WHERE status = 'PAID')::int AS paid,
@@ -108,6 +176,7 @@ class AdminRepository {
          u.email AS coach_email,
          l.title,
          l.description,
+         l.subject,
          l.price,
          l.is_active,
          l.created_at
