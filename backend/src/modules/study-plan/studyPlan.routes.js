@@ -2,14 +2,23 @@
 const router = require('express').Router();
 const db = require('../../config/db');
 const { requireAuth, requireRole } = require('../../shared/middleware/authMiddleware');
+const RequestRepository = require('../requests/request.repository');
+const EventBus = require('../../shared/EventBus');
+
+const requestRepo = new RequestRepository();
 
 router.get('/', (req, res) => {
   res.json({ modul: 'study-plan', durum: 'çalışıyor' });
 });
 
-// Koç/Admin'in görev atarken öğrenci seçebilmesi için aktif öğrenci listesi
+// Koç için yalnızca aktif öğrencileri, Admin için tüm aktif öğrencileri döner
 router.get('/students', requireAuth, requireRole('coach', 'admin'), async (req, res, next) => {
   try {
+    if (req.user.role === 'coach') {
+      const activeStudents = await requestRepo.findActiveStudentsOfCoach(req.user.id);
+      return res.json(activeStudents);
+    }
+
     const { rows } = await db.query(
       `SELECT id, name, email
        FROM users
@@ -23,11 +32,18 @@ router.get('/students', requireAuth, requireRole('coach', 'admin'), async (req, 
 });
 
 // GET /api/study-plan/tasks
-// Öğrenci: kendi görevleri | Koç: ?studentId= verilmişse o öğrencinin, yoksa kendi atadığı görevler | Admin: tümü veya ?studentId=
+// Öğrenci: kendi görevleri | Koç: ?studentId= verilmişse aktif öğrencisinin, yoksa kendi atadığı görevler | Admin: tümü veya ?studentId=
 router.get('/tasks', requireAuth, async (req, res, next) => {
   try {
     const { id: userId, role } = req.user;
     const studentIdParam = req.query.studentId ? Number(req.query.studentId) : null;
+
+    if (role === 'coach' && studentIdParam) {
+      const isPair = await requestRepo.isActivePair(userId, studentIdParam);
+      if (!isPair) {
+        return res.status(403).json({ hata: 'Bu öğrenci sizin aktif öğrenciniz değil' });
+      }
+    }
 
     let sql = `
       SELECT t.id, t.student_id, t.coach_id, t.title, t.subject,
@@ -71,6 +87,7 @@ router.get('/tasks', requireAuth, async (req, res, next) => {
 router.post('/tasks', requireAuth, async (req, res, next) => {
   try {
     const { title, subject, due_date, student_id } = req.body;
+    const { id: userId, role } = req.user;
 
     if (!title || !String(title).trim()) {
       return res.status(400).json({ hata: 'Görev başlığı (title) zorunludur' });
@@ -79,8 +96,8 @@ router.post('/tasks', requireAuth, async (req, res, next) => {
     let targetStudentId;
     let coachId = null;
 
-    if (req.user.role === 'student') {
-      targetStudentId = req.user.id;
+    if (role === 'student') {
+      targetStudentId = userId;
     } else {
       targetStudentId = Number(student_id);
       if (!targetStudentId) {
@@ -93,7 +110,10 @@ router.post('/tasks', requireAuth, async (req, res, next) => {
       if (studentCheck.rows.length === 0) {
         return res.status(404).json({ hata: 'Belirtilen öğrenci bulunamadı' });
       }
-      coachId = req.user.id;
+      if (role === 'coach' && !(await requestRepo.isActivePair(userId, targetStudentId))) {
+        return res.status(403).json({ hata: 'Bu öğrenci sizin aktif öğrenciniz değil' });
+      }
+      coachId = userId;
     }
 
     const { rows } = await db.query(
@@ -126,7 +146,13 @@ router.patch('/tasks/:id', requireAuth, async (req, res, next) => {
       return res.status(400).json({ hata: 'Geçersiz görev id' });
     }
 
-    const existing = await db.query('SELECT * FROM study_tasks WHERE id = $1', [taskId]);
+    const existing = await db.query(
+      `SELECT t.*, s.name AS student_name
+       FROM study_tasks t
+       LEFT JOIN users s ON s.id = t.student_id
+       WHERE t.id = $1`,
+      [taskId]
+    );
     if (existing.rows.length === 0) {
       return res.status(404).json({ hata: 'Görev bulunamadı' });
     }
@@ -161,7 +187,19 @@ router.patch('/tasks/:id', requireAuth, async (req, res, next) => {
       [nextIsDone, nextTitle, nextSubject, nextDueDate, taskId]
     );
 
-    res.json(rows[0]);
+    const updated = rows[0];
+
+    // Görev yeni tamamlandıysa ve atayan bir koçu varsa bildirim olayını yayınla
+    if (!task.is_done && nextIsDone && task.coach_id) {
+      EventBus.publish(EventBus.EVENTS.TASK_COMPLETED, {
+        coachId: task.coach_id,
+        studentId: task.student_id,
+        studentName: task.student_name || req.user.name || 'Öğrenciniz',
+        taskTitle: updated.title,
+      });
+    }
+
+    res.json(updated);
   } catch (err) {
     next(err);
   }
